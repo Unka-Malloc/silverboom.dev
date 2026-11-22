@@ -300,11 +300,11 @@ input_schema_json = '{"type":"object","additionalProperties":false,"properties":
   flr connector --caller claude-code
   ```
   ```json
-  {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"demo","version":"0.0.0"}}}
+  {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"demo","version":"0.0.0"}}}
   {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"github_list_repos","arguments":{}}}
   ```
   ```json
-  {"jsonrpc":"2.0","id":2,"result":{"content":[{"type":"text","text":"{...}"}],"structuredContent":{"args":["echo","{\"name\":\"github_list_repos\",\"arguments\":{},\"caller\":\"claude-code\"}"],"request":{"name":"github_list_repos","arguments":{},"caller":"claude-code"},"marker":"github"},"isError":false}}
+  {"jsonrpc":"2.0","id":2,"result":{"content":[{"type":"text","text":"{...}"}],"structuredContent":{"args":["echo","{\"name\":\"github_list_repos\",\"arguments\":{},\"caller\":{\"providerId\":\"claude-code\"}}"],"request":{"name":"github_list_repos","arguments":{},"caller":{"providerId\":\"claude-code\"}},"marker":"github"},"isError":false}}
   ```
 
 ### 2. `CredentialHandoff` (`Credential-Lease`)

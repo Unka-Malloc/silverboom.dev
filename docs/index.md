@@ -107,13 +107,14 @@ Silverboom is organized into **five composable product lines across thirteen rep
   ```
 
 - **Line 3 — Usage Metering, Session Forensics & Messenger Channels (`Apache-2.0` In-Process / Wasm Bundle)**:
+  Two published-version constraints shape this recipe: crates.io publishes `a4mc` only at `0.1` (the `a4mc-telegram`/`a4mc-discord`/`a4mc-slack`/`a4mc-webhook` dialects likewise start at `0.1`), and `metera-sdk 0.2`'s default `host` feature — the wasmi kernel runtime — pins `wasmi =2.0.0`, a version yanked upstream that a fresh lockfile can never select. Disabling default features still resolves the full journal, attribution, dimension and window surface; in-process kernel execution stays out of the recipe until a published SDK repins a fetchable wasmi:
   ```toml
   [dependencies]
   token-usage-detector = "0.3"
   balance-detector = "0.3"
-  metera-sdk = "0.2"
+  metera-sdk = { version = "0.2", default-features = false }
   acop = "0.2"
-  a4mc = "0.2"
+  a4mc = "0.1"
   ```
 
 - **Lines 4 & 5 — Multi-Agent Strategy, Process Gates & Service Gateways (`AGPL-3.0` Runtime / Sidecar Boundary)**:
@@ -205,11 +206,11 @@ flr connector --caller dev-reviewer
 ```
 The connector speaks ordinary MCP stdio JSON-RPC to its caller. After `initialize`, a `tools/call` routed to the registration returns the backend's reply — the stub echoes the call envelope inside `structuredContent`:
 ```json
-{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"demo","version":"0.0.0"}}}
+{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"demo","version":"0.0.0"}}}
 {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"calculate","arguments":{"expr":"2+2"}}}
 ```
 ```json
-{"jsonrpc":"2.0","id":2,"result":{"content":[{"type":"text","text":"{\"args\":[\"echo\",\"{\\\"name\\\":\\\"calculate\\\",\\\"arguments\\\":{\\\"expr\\\":\\\"2+2\\\"},\\\"caller\\\":\\\"dev-reviewer\\\"}\"],\"request\":{\"name\":\"calculate\",\"arguments\":{\"expr\":\"2+2\"},\"caller\":\"dev-reviewer\"},\"marker\":\"\"}"}],"structuredContent":{"args":["echo","{\"name\":\"calculate\",\"arguments\":{\"expr\":\"2+2\"},\"caller\":\"dev-reviewer\"}"],"request":{"name":"calculate","arguments":{"expr":"2+2"},"caller":"dev-reviewer"},"marker":""},"isError":false}}
+{"jsonrpc":"2.0","id":2,"result":{"content":[{"type":"text","text":"{\"args\":[\"echo\",\"{\\\"name\\\":\\\"calculate\\\",\\\"arguments\\\":{\\\"expr\\\":\\\"2+2\\\"},\\\"caller\\\":{\\\"providerId\\\":\\\"dev-reviewer\\\"}}\"],\"request\":{\"name\":\"calculate\",\"arguments\":{\"expr\":\"2+2\"},\"caller\":{\"providerId\":\"dev-reviewer\"}},\"marker\":\"\"}"}],"structuredContent":{"args":["echo","{\"name\":\"calculate\",\"arguments\":{\"expr\":\"2+2\"},\"caller\":{\"providerId\":\"dev-reviewer\"}}"],"request":{"name":"calculate","arguments":{"expr":"2+2"},"caller":{"providerId":"dev-reviewer"}},"marker":""},"isError":false}}
 ```
 An ordinary MCP stdio server cannot be registered as a backend directly — front it with a host-supplied adapter process that speaks the declared framed protocol (`{"protocol","id","workflowId","method":"execute","args":[invoke argv with {request} substituted]}` per stdin line, one matching reply per stdout line).
 
@@ -477,13 +478,25 @@ let mut child = unsafe {
 ```
 
 ### Step 5: Route Model Calls with Live Token Metering
-The `fairliny` model gateway runs `metera` usage accounting beside every forward. The Step 4 spawn already launched `fairliny serve` against `routes.json` with the fresh handoff on descriptor 3 and the shared epoch file under `FAIRLINY_EPOCH_FILE`. `api-key`/`bearer` routes require a declared credential scope naming the `credentialId`s the handoff may carry — the `anthropic-key` scope resolves only because the document carries the authorized `credentialId`, and a scope the handoff lacks fails closed rather than borrowing another credential. Requests and replies are one JSON object per line on stdio; the body's `model` names the outward route:
-```json
-{"id":1,"method":"chat.complete","params":{"dialect":"anthropic-messages","body":{"model":"claude-sonnet-5-5","max_tokens":256,"messages":[{"role":"user","content":"ping"}]},"agent":"claude-code"}}
+The `fairliny` model gateway runs `metera` usage accounting beside every forward. The Step 4 spawn already launched `fairliny serve` against `routes.json` with the fresh handoff on descriptor 3 and the shared epoch file under `FAIRLINY_EPOCH_FILE`. `api-key`/`bearer` routes require a declared credential scope naming the `credentialId`s the handoff may carry — the `anthropic-key` scope resolves only because the document carries the authorized `credentialId`, and a scope the handoff lacks fails closed rather than borrowing another credential. Requests and replies are one JSON object per line on stdio — the host drives the exchange over the handles the spawn piped, and the body's `model` names the outward route:
+```rust
+use std::io::{BufRead, BufReader, Write};
+
+let mut gateway_in = child.stdin.take().expect("the piped stdin");
+let mut gateway_out = BufReader::new(child.stdout.take().expect("the piped stdout"));
+let mut reply = String::new();
+
+// chat.complete — one request line on stdin, its reply line on stdout:
+writeln!(gateway_in, r#"{"id":1,"method":"chat.complete","params":{"dialect":"anthropic-messages","body":{"model":"claude-sonnet-5-5","max_tokens":256,"messages":[{"role":"user","content":"ping"}]},"agent":"claude-code"}}"#)?;
+gateway_in.flush()?;
+gateway_out.read_line(&mut reply)?;
 ```
-*Reply*: `{"id":1,"result":{"body":{...},"losses":[]}}` (or `{"id":1,"error":"credential_lease_unavailable"}` when no lease was handed over). Metrics are collected locally and returned as Prometheus/OpenMetrics text by the `metrics.exposition` method — the reply carries it under `result.exposition` beside the OpenMetrics `contentType`; the host owns any HTTP listener that mounts it; `fairliny` opens no socket:
-```json
-{"id":2,"method":"metrics.exposition"}
+*Reply*: `{"id":1,"result":{"body":{...},"losses":[]}}` (or `{"id":1,"error":"credential_lease_unavailable"}` when no lease was handed over). Metrics are collected locally and returned as Prometheus/OpenMetrics text by the `metrics.exposition` method — the reply carries it under `result.exposition` beside the OpenMetrics `contentType`; the host owns any HTTP listener that mounts it; `fairliny` opens no socket. A second write and read on the same pipes:
+```rust
+writeln!(gateway_in, r#"{"id":2,"method":"metrics.exposition"}"#)?;
+gateway_in.flush()?;
+reply.clear();
+gateway_out.read_line(&mut reply)?;
 ```
 *Reply*: `{"id":2,"result":{"contentType":"text/plain; version=0.0.4","exposition":"<the text below>"}}` — after the completed call, `result.exposition` holds the settled usage series and admission counters:
 ```text

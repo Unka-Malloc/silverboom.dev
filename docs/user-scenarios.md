@@ -421,16 +421,27 @@ Furthermore, autonomous loops without centralized accounting can burn thousands 
    The sidecar rebuilds its own process-bound lease from the document and the `anthropic-key` scope resolves — the `fast-code` route stays refused because its `deepseek-key` scope carries `credentialId`s the handoff does not hold, which is exactly the isolation the lease is for. `credentialScopes` keeps both entries authorized; add the DeepSeek credential to the handoff only when that route should serve.
 
 2. **Send a Prompt Request to the Sidecar**:
-   Write one JSON request per line on the sidecar's stdin; chat params are `{dialect, body, agent?}` and the body's `model` names the outward route. The `reasoning` route is Anthropic-backed, so the call uses the `anthropic-messages` dialect — the leased `anthropic-key` credential is what this forward resolves:
-   ```json
-   {"id":1,"method":"chat.complete","params":{"dialect":"anthropic-messages","body":{"model":"reasoning","max_tokens":256,"messages":[{"role":"user","content":"Summarize the retry policy."}]},"agent":"claude-code"}}
+   One JSON request per line on the sidecar's stdin, one matching reply per stdout line — the host drives the exchange over the handles the spawn piped; chat params are `{dialect, body, agent?}` and the body's `model` names the outward route. The `reasoning` route is Anthropic-backed, so the call uses the `anthropic-messages` dialect — the leased `anthropic-key` credential is what this forward resolves:
+   ```rust
+   use std::io::{BufRead, BufReader, Write};
+
+   let mut gateway_in = child.stdin.take().expect("the piped stdin");
+   let mut gateway_out = BufReader::new(child.stdout.take().expect("the piped stdout"));
+   let mut reply = String::new();
+
+   writeln!(gateway_in, r#"{"id":1,"method":"chat.complete","params":{"dialect":"anthropic-messages","body":{"model":"reasoning","max_tokens":256,"messages":[{"role":"user","content":"Summarize the retry policy."}]},"agent":"claude-code"}}"#)?;
+   gateway_in.flush()?;
+   gateway_out.read_line(&mut reply)?;
    ```
-   The reply is `{"id":1,"result":{"body":{...},"losses":[...]}}` (or `{"id":1,"error":"..."}`).
+   The reply line is `{"id":1,"result":{"body":{...},"losses":[...]}}` (or `{"id":1,"error":"..."}`).
 
 3. **Inspect Prometheus Accounting Metrics**:
-   `metrics.exposition` returns the Prometheus/OpenMetrics text buffer over the same stdio channel — the host mounts it at its own `/metrics` route if it wants a scrape endpoint (Fairliny owns no socket):
-   ```json
-   {"id":2,"method":"metrics.exposition"}
+   `metrics.exposition` returns the Prometheus/OpenMetrics text buffer over the same stdio channel — the host mounts it at its own `/metrics` route if it wants a scrape endpoint (Fairliny owns no socket). A second write and read on the same pipes:
+   ```rust
+   writeln!(gateway_in, r#"{"id":2,"method":"metrics.exposition"}"#)?;
+   gateway_in.flush()?;
+   reply.clear();
+   gateway_out.read_line(&mut reply)?;
    ```
    *Reply*: `{"id":2,"result":{"contentType":"text/plain; version=0.0.4","exposition":"<the text below>"}}` — after the completed `reasoning` call, `result.exposition` holds the settled usage and the admission counters for the outward route:
    ```text
@@ -502,8 +513,11 @@ When orchestrating multi-agent collaboration (e.g. Architect $\rightarrow$ Imple
 ### Step-by-Step Commands & Workflow
 
 1. **Initialize Collaboration State Store and Launch the Runtime**:
-   `acativa schema` dumps canonical SQLite DDL directly to stdout; the host applies it and starts the private `acativa.runtime.v1` sidecar (every `serve` flag is required). The sidecar is a long-lived NDJSON peer — the host keeps its pipe open (a bash coprocess below) so each reply can be read before the next frame is written, and `jq` wires the reply fields into the frames that follow:
+   `acativa schema` dumps canonical SQLite DDL directly to stdout; the host applies it and starts the private `acativa.runtime.v1` sidecar (every `serve` flag is required). The sidecar is a long-lived NDJSON peer — the host keeps its pipe open (a bash coprocess below) so each reply can be read before the next frame is written, and `jq` wires the reply fields into the frames that follow. **Shell prerequisite**: `coproc` needs Bash ≥ 4 — the stock `/bin/bash` on macOS is 3.2 and `zsh` has no `coproc` at all. On macOS install a current bash once (`brew install bash`) and run this walkthrough inside it (`/opt/homebrew/bin/bash` on Apple Silicon, `/usr/local/bin/bash` on Intel — or save the block as a script and execute it under that binary); on Linux the default `bash` already qualifies (confirm with `bash --version`):
    ```sh
+   # Enter a Bash ≥4 shell first — e.g. on Apple-Silicon macOS:
+   /opt/homebrew/bin/bash
+
    acativa schema | sqlite3 /tmp/workflow.db
    coproc ACA { acativa serve --database /tmp/workflow.db \
      --workflow-schema acativa.workflow.v1 \
@@ -704,7 +718,11 @@ Each registration's `env` sets a distinct `FLR_STUB_MARKER`, so the stub's echo 
    ```sh
    flr connector --caller claude-code
    ```
-   In your Claude Code or Cursor MCP configuration (`claude_desktop_config.json`), register the connector as a stdio server:
+   In Claude Code, register the connector as a stdio MCP server — either with `claude mcp add` (which writes the project-scoped `.mcp.json` for you):
+   ```sh
+   claude mcp add --transport stdio silverboom-hub -- flr connector --caller claude-code
+   ```
+   or by writing `.mcp.json` in the project root directly:
    ```json
    {
      "mcpServers": {
@@ -715,16 +733,28 @@ Each registration's `env` sets a distinct `FLR_STUB_MARKER`, so the stub's echo 
      }
    }
    ```
+   In Cursor, the same server shape goes in `.cursor/mcp.json` (project scope — `~/.cursor/mcp.json` registers it globally) under the `cursor` caller id the `callers` allowlist admits:
+   ```json
+   {
+     "mcpServers": {
+       "silverboom-hub": {
+         "command": "flr",
+         "args": ["connector", "--caller", "cursor"]
+       }
+     }
+   }
+   ```
+   Both clients spawn `command` through `PATH`, so a bare `flr` must resolve there — configure the absolute path to the built binary (`"command": "/abs/path/to/Fairliny-Registrar/target/release/flr"`) when it does not.
    The client's MCP client speaks ordinary stdio JSON-RPC to the connector, which authenticates to the loopback service with that caller's published token. All tools from both `git_tools` and `local_ops` are now served through a single connection pool, and `tools/search` (BM25 + trigram semantic rerank) can project only the matching subset into the agent's context.
 
 3. **Dispatch a Tool Call**:
    After `initialize`, a `tools/call` routes to the owning registration's backend and returns its reply — the stub echoes the call envelope plus its `FLR_STUB_MARKER` inside `structuredContent`:
    ```json
-   {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"demo","version":"0.0.0"}}}
+   {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"demo","version":"0.0.0"}}}
    {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"git_status","arguments":{}}}
    ```
    ```json
-   {"jsonrpc":"2.0","id":2,"result":{"content":[{"type":"text","text":"{...}"}],"structuredContent":{"args":["echo","{\"name\":\"git_status\",\"arguments\":{},\"caller\":\"claude-code\"}"],"request":{"name":"git_status","arguments":{},"caller":"claude-code"},"marker":"git_tools"},"isError":false}}
+   {"jsonrpc":"2.0","id":2,"result":{"content":[{"type":"text","text":"{...}"}],"structuredContent":{"args":["echo","{\"name\":\"git_status\",\"arguments\":{},\"caller\":{\"providerId\":\"claude-code\"}}"],"request":{"name":"git_status","arguments":{},"caller":{"providerId":"claude-code"}},"marker":"git_tools"},"isError":false}}
    ```
 
 ### Troubleshooting
@@ -875,44 +905,260 @@ Autonomous agents running lengthy test suites or overnight refactorings need hum
    ```
 
 2. **Embed and Run the Telegram Bridge**:
-   `a4mc-telegram` is an embeddable library crate rather than a standalone CLI binary. It is hosted within an application that installs the `CustodyPort` (for secure bot token resolution without plaintext config files) and `LanePort` (for supervised agent execution turns):
+   `a4mc-telegram` is an embeddable library crate rather than a standalone CLI binary. A runnable host wires the `mobile-ops` binding into the lane, installs the `CustodyPort` (bot-token resolution without plaintext config files) and `LanePort` (supervised agent execution turns), then runs the polling loop on its own thread — the loop consumes the `BindingStore` handle it is handed for its whole lifetime, so the approval surface keeps a second handle open on the same state directory. The lane's turns relay to `va serve`, the `a4aa.v1` facade that resolves the binding's profile chain through Virtual-Agent custody and supervises the agent child — `va` must resolve on `PATH` for the relay's spawn:
    ```rust
-   // In your chat-ops host application:
-   // 1. Install custody port (token retrieval without plaintext configs)
-   a4mc::custody::install(custody_port)?;
-   // 2. Install execution lane port (dispatches to A4AA / VA)
-   a4mc::lane::install(lane_port)?;
+   // In your chat-ops host binary — manifest dependencies:
+   //   a4mc = "0.1"   a4mc-telegram = "0.1"   serde_json = "1"   anyhow = "1"
+   use a4mc::{ChannelError, ChannelId, CustodyPort, LanePort, SecretToken};
+   use serde_json::{json, Value};
+   use std::io::{BufRead, BufReader, Write};
+   use std::path::PathBuf;
+   use std::process::{ChildStdin, ChildStdout, Command, Stdio};
+   use std::sync::atomic::{AtomicBool, Ordering};
+   use std::sync::{Arc, Mutex};
 
-   // 3. Launch the Telegram long-polling loop
-   let transport = a4mc_telegram::live_transport(None)?;
-   let store = a4mc_telegram::BindingStore::open_in(&state_dir)?;
-   a4mc_telegram::run_channel_loop(transport, store, RuntimeConfig::default())?;
+   // ---- Custody port: the host answers the bot-token lookup. The token
+   //      crosses only through this answer — where custody keeps it is
+   //      host policy; this walkthrough resolves an operator-exported
+   //      environment variable. ----
+   struct ChatOpsCustody;
+
+   impl CustodyPort for ChatOpsCustody {
+       fn channel_token(
+           &self,
+           channel: &ChannelId,
+       ) -> Result<Option<SecretToken>, ChannelError> {
+           if channel.as_str() != "telegram" {
+               return Ok(None);
+           }
+           let token = std::env::var("TELEGRAM_BOT_TOKEN").map_err(|_| {
+               ChannelError::new("chatops_token_missing", "TELEGRAM_BOT_TOKEN is not set")
+           })?;
+           SecretToken::try_from_string(token)
+               .map(Some)
+               .map_err(|error| ChannelError::new("chatops_token_invalid", error.to_string()))
+       }
+   }
+
+   // ---- Lane port: `mobile-ops` is the channel's only agent, selected
+   //      with /agent mobile-ops; opens and turns relay to `va serve`,
+   //      which resolves the binding's profile chain and supervises the
+   //      agent child. The facade speaks a4aa.v1 — one JSON-RPC object
+   //      per stdin line, one reply per stdout line. ----
+   struct VaRelay {
+       stdin: ChildStdin,
+       stdout: BufReader<ChildStdout>,
+       next_id: u64,
+   }
+
+   impl VaRelay {
+       fn spawn() -> anyhow::Result<Self> {
+           let mut child = Command::new("va")
+               .arg("serve")
+               .stdin(Stdio::piped())
+               .stdout(Stdio::piped())
+               .spawn()?;
+           Ok(Self {
+               stdin: child.stdin.take().expect("the piped stdin"),
+               stdout: BufReader::new(child.stdout.take().expect("the piped stdout")),
+               next_id: 0,
+           })
+       }
+
+       fn call(&mut self, method: &str, params: Value) -> Result<Value, ChannelError> {
+           self.next_id += 1;
+           let id = self.next_id;
+           let frame = json!({
+               "jsonrpc": "2.0", "id": id, "method": method, "params": params,
+           });
+           writeln!(self.stdin, "{frame}")
+               .and_then(|()| self.stdin.flush())
+               .map_err(|error| ChannelError::new("chatops_lane_write_failed", error.to_string()))?;
+           // Session events may interleave with the reply — read until
+           // the line answering this request's own id arrives:
+           loop {
+               let mut line = String::new();
+               self.stdout
+                   .read_line(&mut line)
+                   .map_err(|error| ChannelError::new("chatops_lane_read_failed", error.to_string()))?;
+               if line.trim().is_empty() {
+                   continue;
+               }
+               let reply: Value = serde_json::from_str(&line)
+                   .map_err(|error| ChannelError::new("chatops_lane_reply_bad", error.to_string()))?;
+               if reply.get("id") != Some(&json!(id)) {
+                   continue;   // a session event, not this call's reply
+               }
+               if let Some(error) = reply.get("error") {
+                   return Err(ChannelError::new("chatops_lane_refused", error.to_string()));
+               }
+               return Ok(reply.get("result").cloned().unwrap_or(Value::Null));
+           }
+       }
+   }
+
+   // The four lane answers are plain function pointers, so the relay
+   // lives in process state the host fills at startup:
+   static VA_LANE: Mutex<Option<VaRelay>> = Mutex::new(None);
+
+   fn lane_call(method: &str, params: Value) -> Result<Value, ChannelError> {
+       let mut guard = VA_LANE.lock().map_err(|_| {
+           ChannelError::new("chatops_lane_lock_failed", "lane lock poisoned")
+       })?;
+       let relay = guard.as_mut().ok_or_else(|| {
+           ChannelError::new("chatops_lane_uninstalled", "va serve is not running")
+       })?;
+       relay.call(method, params)
+   }
+
+   fn scan_targets() -> Result<Value, ChannelError> {
+       // One admissible candidate — the binding itself. `binaryPath`
+       // names the `va` executable the channel requires, and the
+       // readiness pair keeps the entry in the /agent picker:
+       Ok(json!({"candidates": [{
+           "target": "mobile-ops",
+           "label": "Mobile Ops",
+           "binaryPath": "/abs/path/to/va",
+           "adapterCapabilities": {
+               "conversationDriver": "native",
+               "conversationReadiness": "ready"
+           }
+       }]}))
+   }
+
+   fn conversation_list(_: &Value) -> Result<Value, ChannelError> {
+       // Chat-ops sessions open on demand per chat; none to list.
+       Ok(json!({"sessions": []}))
+   }
+
+   fn open_or_resume(params: &Value) -> Result<Value, ChannelError> {
+       // The channel-facing agent id is the binding name itself:
+       if params.get("agent").and_then(Value::as_str) != Some("mobile-ops") {
+           return Err(ChannelError::new(
+               "chatops_agent_unknown",
+               "the chat-ops lane serves only the mobile-ops binding",
+           ));
+       }
+       let result = lane_call("session/open", json!({
+           "binding": "mobile-ops",
+           "cwd": "/path/to/project",
+       }))?;
+       let session_id = result
+           .get("sessionId")
+           .or_else(|| result.get("nativeSessionId"))
+           .and_then(Value::as_str)
+           .ok_or_else(|| {
+               ChannelError::new("chatops_open_failed", "session/open returned no sessionId")
+           })?;
+       Ok(json!({"sessionId": session_id}))
+   }
+
+   fn dispatch(operation: &str, params: &Value) -> Result<Value, ChannelError> {
+       match operation {
+           "send" => {
+               let result = lane_call("session/prompt", json!({
+                   "sessionId": params.get("sessionId"),
+                   "text": params.get("text"),
+               }))?;
+               Ok(json!({
+                   "ok": true,
+                   "output": result.get("text").cloned().unwrap_or(Value::Null),
+                   "sessionId": params.get("sessionId").cloned().unwrap_or(Value::Null),
+               }))
+           }
+           "cancel" | "cleanup" => {
+               lane_call("session/cancel", json!({"sessionId": params.get("sessionId")}))?;
+               Ok(json!({"ok": true}))
+           }
+           _ => Err(ChannelError::new(
+               "chatops_operation_unknown",
+               format!("unsupported lane operation: {operation}"),
+           )),
+       }
+   }
+
+   fn main() -> anyhow::Result<()> {
+       // 1. Install both ports once per process — custody for the bot
+       //    token, the lane for dispatch to A4AA / VA:
+       a4mc::custody::install(Arc::new(ChatOpsCustody))
+           .map_err(|error| anyhow::anyhow!(error))?;
+       a4mc::lane::install(LanePort {
+           scan_targets,
+           conversation_list,
+           open_or_resume,
+           dispatch,
+       })
+       .map_err(|error| anyhow::anyhow!(error))?;
+       *VA_LANE.lock().expect("the lane lock") = Some(VaRelay::spawn()?);
+
+       // 2. Two BindingStore handles on one state directory — the loop
+       //    owns this one for its lifetime; `approvals` stays with the
+       //    host surface below:
+       let state_dir = PathBuf::from(std::env::var("HOME")?).join(".chatops");
+       let loop_store = a4mc_telegram::BindingStore::open_in(&state_dir)?;
+       let mut approvals = a4mc_telegram::BindingStore::open_in(&state_dir)?;
+
+       // 3. Long-poll on a worker thread — `run_channel_loop` blocks
+       //    until `stop` flips — while the approval surface keeps the
+       //    main thread:
+       let stop = Arc::new(AtomicBool::new(false));
+       let config = a4mc_telegram::RuntimeConfig {
+           stop: Arc::clone(&stop),
+           ..a4mc_telegram::RuntimeConfig::default()
+       };
+       let transport = a4mc_telegram::live_transport(None)?;
+       let worker = std::thread::spawn(move || {
+           a4mc_telegram::run_channel_loop(transport, loop_store, config)
+       });
+
+       // The approval surface: `refresh` re-reads the document so
+       // pairing codes the loop just committed become visible here —
+       // the operator then approves the exact code the user's /pair
+       // reply displayed (see step 3):
+       approvals.refresh()?;
+       for pending in approvals.pending_pairings() {
+           println!("pairing code {} from chat {}", pending.code, pending.chat_id);
+       }
+
+       // ... on shutdown:
+       stop.store(true, Ordering::SeqCst);
+       worker.join().expect("the polling thread finishes")?;
+       Ok(())
+   }
    ```
-   Build and launch the host application that contains this integration. Use that application's binary name and configuration.
+   Build and launch your runner binary — the bot token reaches custody through whatever channel the host's `CustodyPort` answers (the walkthrough's environment variable here), and `va` must resolve on `PATH` for the relay's spawn:
+   ```sh
+   # In the host crate's manifest: a4mc = "0.1", a4mc-telegram = "0.1",
+   # serde_json = "1", anyhow = "1" — then:
+   export TELEGRAM_BOT_TOKEN=<the bot token custody resolves>
+   cargo run --release --bin chatops-runner
+   ```
 
 3. **Interact from Your Mobile Phone**:
-   - Request pairing first — `/whoami` (or `/id`) prints your user id, and `/start` or `/pair` issues a pairing code (each code carries a one-hour TTL). **Issuing a code does not pair the chat**: the code waits in `BindingStore::pending_pairings()` until the host approves it on its own surface (the host application's channel settings), which commits the `ChatBinding`:
+   - Request pairing first — `/whoami` (or `/id`) prints your user id, and `/start` or `/pair` issues a pairing code (each code carries a one-hour TTL). **Issuing a code does not pair the chat**: the code waits in `BindingStore::pending_pairings()` until the host approves it on its own surface (the host application's channel settings), which commits the `ChatBinding`. The approval surface uses the *second* store handle from step 2 — the polling loop consumed the handle it was handed — and refreshes it first so codes the loop just committed become visible:
      ```rust
-     // Host side: the approval surface lists outstanding codes, and the
-     // operator submits the code the user's /pair reply showed — approve
-     // *that* code, never blindly pending[0] (which can pair the wrong
-     // chat, and panics when the list is empty):
-     let pending = store.pending_pairings();       // Vec<PairingRecord> {code, chat_id, user_id, ...} for display
-     match store.approve(submitted_code) {         // the code passed in from the approval UI
+     // Host side: refresh the approval handle so the loop's commits are
+     // visible, list the outstanding codes, then approve the code the
+     // user's /pair reply displayed — *that* code, never blindly
+     // pending[0] (which can pair the wrong chat, and indexes past the
+     // end when the list is empty):
+     approvals.refresh()?;
+     let pending = approvals.pending_pairings(); // Vec<PairingRecord> {code, chat_id, user_id, ...} for display
+     match approvals.approve(&submitted_code) {  // the code passed in from the approval UI
          Ok(binding) => {
              // ChatBinding { chat_id, user_id, paired: true, ... } committed
          }
          Err(error) => {
              // a4mc_telegram_pairing_not_found — the code is unknown or its
              // one-hour TTL already ran out: have the user send a fresh /pair.
-             report!("pairing refused: {error}");
+             println!("pairing refused: {error}");
          }
      }
      ```
      Only after approval do `/agent`, `/session` and ordinary messages get admitted; `/unpair` (or `/revoke`) removes the binding.
-   - Bind and steer the lane with the command surface: `/agent <dialect>` selects the backing agent, `/session <n>` or `/new` opens a session, `/status` reports lane state, `/reset` clears it, `/stop` interrupts the in-flight turn; `/help` and `/commands` list everything.
+   - Bind and steer the lane with the command surface: `/agent mobile-ops` selects the binding the lane serves (the only candidate `scan_targets` admits), `/session <n>` or `/new` opens a session, `/status` reports lane state, `/reset` clears it, `/stop` interrupts the in-flight turn; `/help` and `/commands` list everything.
    - Any ordinary (non-command) message is admitted and dispatched through the `LanePort` to the bound session — e.g. `Run cargo test on Silverboom and report status` — and milestones stream back to your chat.
 
 ### Troubleshooting
 - **Bot Not Responding**:
-  Send `/whoami` to confirm your user id, then `/pair` to mint a pairing code — and confirm the host actually approved it (`store.pending_pairings()` still listing the code means approval never happened, so the chat stays unadmitted; an expired code needs a fresh `/pair`). `/status` reports the chat's pairing state. Also confirm the host installed both ports: `a4mc::custody::install` for the bot token and `a4mc::lane::install` for dispatch.
+  Send `/whoami` to confirm your user id, then `/pair` to mint a pairing code — and confirm the host actually approved it (`approvals.pending_pairings()` still listing the code after a `refresh()` means approval never happened, so the chat stays unadmitted; an expired code needs a fresh `/pair`). `/status` reports the chat's pairing state. Also confirm the host installed both ports: `a4mc::custody::install` for the bot token and `a4mc::lane::install` for dispatch.
