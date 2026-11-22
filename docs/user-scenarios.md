@@ -184,7 +184,7 @@ Furthermore, autonomous loops without centralized accounting can burn thousands 
      ]
    }
    ```
-2. The `fairliny` sidecar launches with Metera accounting enabled through the custody spawn in step 1 below — `FAIRLINY_CONFIG` and `FAIRLINY_STATE_ROOT` are passed to the child as environment values (metering is on by default; `FAIRLINY_STATE_ROOT` must resolve to an absolute base or the process refuses to start, and `--no-meter` is the only way to serve unmetered). Build the sidecar binary from the Fairliny-Gateway checkout with `cargo build --release --locked`: its committed lockfile already pins the `wasmi 2.0.0` the metering path transitively requires — wasmi 2.0.0 is yanked upstream, so a fresh resolution cannot select it while a locked build reuses the pinned entry. The same yank is why the host snippet below declares no `fairliny-gateway` dependency and carries the two small contract types itself.
+2. The `fairliny` sidecar launches with Metera accounting enabled through the custody spawn in step 1 below — `FAIRLINY_CONFIG` and `FAIRLINY_STATE_ROOT` are passed to the child as environment values (metering is on by default; `FAIRLINY_STATE_ROOT` must resolve to an absolute base or the process refuses to start, and `--no-meter` is the only way to serve unmetered). Build the sidecar binary from the matching Fairliny-Gateway revision — the `0.2.0` checkout at commit `7f27561`, whose committed lockfile resolves `credential-lease 0.3.0` and already pins the `wasmi 2.0.0` the metering path transitively requires — with `cargo build --release --locked`: wasmi 2.0.0 is yanked upstream, so a fresh resolution cannot select it while a locked build reuses the pinned entry. The same yank is why the host snippet below declares no `fairliny-gateway` dependency and carries the two small contract types itself.
 
 ### Step-by-Step Commands & Verification
 
@@ -566,21 +566,26 @@ When orchestrating multi-agent collaboration (e.g. Architect $\rightarrow$ Imple
    ```
    {"result":{"runId":"run-<uuid>","status":"running","sequence":3,"activeStates":["work"],"completedStates":[]}}
    ```
-   A real check names the executed command and binds it to the HEAD it validated — and the host must run the check itself first: `aor` stores `result` verbatim and never executes the command, so the gate is handed the *measured* outcome, not a hard-coded pass. Here the repository's own Playwright smoke suite (`npm test`, a full-suite run the gate records once per task and warns on repeating) against the commit under test:
+   A real check names the executed command and binds it to the HEAD it validated — and the host must run the check itself first: `aor` stores `result` verbatim and never executes the command, so the gate is handed the *measured* outcome, not a hard-coded pass. A *targeted* check runs freely — the gate budgets only bare full-suite invocations — so the host submits one existing focused check that covers the change: this repository's rendered-directory smoke test, run by title against the commit under test:
    ```sh
-   tested_head=$(git rev-parse HEAD)       # the checkout the suite validates
-   if npm test; then result=pass; else result=fail; fi
+   tested_head=$(git rev-parse HEAD)       # the checkout the check validates
+   if npx playwright test -g "directory lists all thirteen matrix projects across three layers"; then
+     result=pass
+   else
+     result=fail
+   fi
    aor check verify "$(jq -nc --arg h "$tested_head" --arg r "$result" \
-     '{task:"doc_audit",command:"npm test",head_sha:$h,result:$r}')"
+     '{task:"doc_audit",command:"npx playwright test -g \"directory lists all thirteen matrix projects across three layers\"",head_sha:$h,result:$r}')"
+   gate_status=$?
    ```
    ```
-   [verify] (info) [verify.full_first] first full regression recorded
+   [verify] (info) [verify.targeted] targeted verification
    [verify] (info) [verify.evidence_bound] verification evidence bound to HEAD <8-char tested_head prefix>
    verdict: allow
    ```
-   Settlement requires a passing run *and* `Allow` (exit `0`): a `fail` result is the host's own signal to hold the `complete` back — the gate records evidence while fail-closed execution stays with the host. The settle carries the same `runId`, command `id` and `attemptToken` the `admit` and `claim` replies issued, plus a durable receipt:
+   Settlement requires a passing run *and* `Allow` (exit `0`), so the host captures the gate's exit status alongside the measured result — a `fail`, a `Warn` (exit `10`) and a `Refuse` (exit `20`) alike hold the `complete` back; the gate records evidence while fail-closed execution stays with the host. The settle carries the same `runId`, command `id` and `attemptToken` the `admit` and `claim` replies issued, plus a durable receipt:
    ```sh
-   if [ "$result" = pass ]; then
+   if [ "$result" = pass ] && [ "$gate_status" -eq 0 ]; then
      aca "$(jq -nc --arg run "$run_id" --arg cmd "$command_id" --arg tok "$attempt_token" \
        '{protocol:"acativa.runtime.v1",id:6,operation:"complete",payload:{runId:$run,claimant:"worker-1",event:{type:"command-succeeded",command_id:$cmd,attempt_token:$tok,output:{summary:"docs audited"}},receipt:{exit:"ok"}}}')"
    fi

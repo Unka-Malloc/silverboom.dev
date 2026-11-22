@@ -218,7 +218,7 @@ The connector speaks ordinary MCP stdio JSON-RPC to its caller. After `initializ
 An ordinary MCP stdio server cannot be registered as a backend directly — front it with a host-supplied adapter process that speaks the declared framed protocol (`{"protocol","id","workflowId","method":"execute","args":[invoke argv with {request} substituted]}` per stdin line, one matching reply per stdout line).
 
 ### Step 4: Issue an Ephemeral Credential Lease into the Gateway
-Protect upstream LLM keys with time-bounded, revocable leases instead of leaking raw API keys into environment variables. The custody owner mints a fresh, process-bound lease through the `credential-lease` API and hands its `CredentialHandoff` projection to the gateway over a process-local channel — an inherited read-only file descriptor named by `FAIRLINY_HANDOFF_FD` — never a file, argument or environment value. A handoff document is always *minted* by custody at spawn time: it carries the lease's duration bound and epoch, and the sidecar stamps its own deadline from the serialized bound when it rebuilds the lease. A hand-edited document fails the closed-schema parse — but a verbatim copy does *not*: while the custody epoch stays live and its credentials unexpired, a copy still parses and rebuilds into a working lease. The process-local carrier is what keeps the document from being copied, and epoch rotation is what revokes every copy at once:
+Protect upstream LLM keys with time-bounded, revocable leases instead of leaking raw API keys into environment variables. The custody owner mints a fresh, process-bound lease through the `credential-lease` API and hands its `CredentialHandoff` projection to the gateway over a process-local channel — an inherited read-only file descriptor named by `FAIRLINY_HANDOFF_FD` — never a file, argument or environment value. A handoff document is always *minted* by custody at spawn time: it carries the lease's duration bound and epoch, and the sidecar stamps its own deadline from the serialized bound when it rebuilds the lease. The closed-schema parse checks structure and field values only — an edit that preserves both still parses, and a verbatim copy rebuilds into a working lease while the custody epoch stays live and its credentials unexpired. The process-local carrier narrows *delivery* — the bytes never touch a file, argument or environment value — but cannot stop a process that reads them from copying them. The binding controls are the stamped deadline and epoch rotation, which revokes every outstanding lease — copies included — at once:
 
 ```sh
 cd ../Credential-Lease && cargo build --release
@@ -228,11 +228,12 @@ cargo test --test handoff_flow
 # Build the gateway binary and write the routing table *before* the spawn:
 # `fairliny serve` reads FAIRLINY_CONFIG at startup, so a config written
 # afterwards would leave the child running an empty route set.
-# --locked honors the repository's committed Cargo.lock, which already
-# pins the wasmi 2.0.0 its metering path requires — wasmi 2.0.0 is yanked
+# The matching revision is the 0.2.0 checkout at commit 7f27561 — its
+# committed Cargo.lock resolves credential-lease 0.3.0 and already pins
+# the wasmi 2.0.0 the metering path requires; wasmi 2.0.0 is yanked
 # upstream, so a fresh resolution cannot select it, but a locked build
 # reuses the pinned entry and compiles clean.
-cd ../Fairliny-Gateway && cargo build --release --locked
+cd ../Fairliny-Gateway && git checkout 7f27561 && cargo build --release --locked
 cat << 'EOF' > routes.json
 {
   "upstreamDeadlineSecs": 30,
