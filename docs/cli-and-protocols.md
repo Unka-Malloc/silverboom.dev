@@ -313,22 +313,12 @@ The serialized handoff document (a closed, secret-bearing JSON object bounded by
 {
   "schemaVersion": "<kind-family handoff schema>",
   "leaseDurationSeconds": 1800,
-  "leaseExpiresAtEpochSeconds": 1773584200,
-  "leaseMonotonicDeadlineSeconds": 1800,
-  "epoch": "<custody epoch>",
-  "egress": {
-    "hosts": ["api.anthropic.com"],
-    "ports": [443],
-    "pathPrefixes": ["/v1/"],
-    "methods": ["POST"],
-    "headerTemplates": [{"name": "x-api-key", "value": "{secret}"}],
-    "allowRedirects": false
-  },
+  "epoch": "<custody epoch — a canonical UUID>",
   "credentials": [
     {
-      "kind": "provider-credential",
+      "kind": "api-key",
       "keys": [
-        {"credentialId": "anthropic-main", "expiresAtEpochSeconds": 1773584200, "secret": [138, 45, 12]}
+        {"credentialId": "11111111-1111-4111-8111-111111111111", "expiresAtEpochSeconds": null, "secret": [138, 45, 12]}
       ]
     }
   ]

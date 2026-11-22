@@ -218,7 +218,7 @@ The connector speaks ordinary MCP stdio JSON-RPC to its caller. After `initializ
 An ordinary MCP stdio server cannot be registered as a backend directly — front it with a host-supplied adapter process that speaks the declared framed protocol (`{"protocol","id","workflowId","method":"execute","args":[invoke argv with {request} substituted]}` per stdin line, one matching reply per stdout line).
 
 ### Step 4: Issue an Ephemeral Credential Lease into the Gateway
-Protect upstream LLM keys with time-bounded, revocable leases instead of leaking raw API keys into environment variables. The custody owner mints a fresh, process-bound lease through the `credential-lease` API and hands its `CredentialHandoff` projection to the gateway over a process-local channel — an inherited read-only file descriptor named by `FAIRLINY_HANDOFF_FD` — never a file, argument or environment value. A handoff document is always *minted* by custody at spawn time: its expiry and monotonic deadline are stamped then, so it can authenticate — a document copied with fixed timestamps and placeholder bytes is expired or invalid on arrival:
+Protect upstream LLM keys with time-bounded, revocable leases instead of leaking raw API keys into environment variables. The custody owner mints a fresh, process-bound lease through the `credential-lease` API and hands its `CredentialHandoff` projection to the gateway over a process-local channel — an inherited read-only file descriptor named by `FAIRLINY_HANDOFF_FD` — never a file, argument or environment value. A handoff document is always *minted* by custody at spawn time: it carries the lease's duration bound and epoch, and the sidecar stamps its own deadline when it rebuilds the lease — a copied or hand-edited document fails the closed-schema parse or the expiry check on arrival:
 
 ```sh
 cd ../Credential-Lease && cargo build --release
@@ -251,12 +251,29 @@ mkdir -p fairliny-state
 ```
 
 ```rust
-// In the custody-owning host — mint the lease, project the handoff, spawn:
-use credential_lease::egress::{EgressScope, HeaderTemplate};
+// In the custody-owning host — mint the lease, project the handoff, spawn.
+// One published dependency set compiles the host and supplies both the
+// credential kinds and the file epoch source the sidecar understands:
+//
+//   [dependencies]
+//   anyhow = "1"
+//   credential-lease = "0.3"
+//   credential-lease-keychain = "0.1"
+//   fairliny-gateway = "0.1"
+//   libc = "0.2"
+//   uuid = { version = "1", features = ["v4"] }
+//
+//   [target.'cfg(target_os = "macos")'.dependencies]
+//   core-foundation = "0.10"
+//   objc2-local-authentication = { version = "0.3", features = ["LAContext"] }
+use core_foundation::base::{CFType, CFTypeRef, TCFType};
 use credential_lease::lease::CredentialLease;
-use credential_lease::{LeaseEpochSource, LeasedCredential};
-use credential_lease_keychain::{Keychain, KeychainAuthContext, KeychainItemQuery};
-use fairliny_gateway::leases::ProviderCredential;
+use credential_lease::{LeaseEpochSource, LeasedCredential, SecretBytes};
+use credential_lease_keychain::{
+    AddItemOutcome, Keychain, KeychainAuthContext, KeychainItemQuery,
+};
+use fairliny_gateway::leases::{FileEpochSource, ProviderCredential};
+use objc2_local_authentication::LAContext;
 use std::collections::BTreeMap;
 use std::io::Write;
 use std::os::fd::IntoRawFd;
@@ -266,21 +283,6 @@ use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::time::Duration;
 
-// The custody owner's revocation channel: the epoch is a canonical UUID
-// the owner writes into a file it alone rotates — the lease pins the
-// value it was minted under and the sidecar re-reads the same file
-// through FAIRLINY_EPOCH_FILE on every resolve.
-struct EpochFile(PathBuf);
-impl LeaseEpochSource for EpochFile {
-    fn active_epoch(&self) -> anyhow::Result<Option<String>> {
-        match std::fs::read_to_string(&self.0) {
-            Ok(text) => Ok((!text.trim().is_empty()).then(|| text.trim().to_owned())),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
-            Err(error) => Err(error.into()),
-        }
-    }
-}
-
 // The paths the child consumes — `Command::new` resolves PATH entries but
 // never shell aliases, so spawn the built executable by its real path.
 let fairliny_bin = "/abs/path/to/Fairliny-Gateway/target/release/fairliny";
@@ -288,18 +290,42 @@ let routes_path = PathBuf::from("/abs/path/to/Fairliny-Gateway/routes.json");
 let state_root = PathBuf::from("/abs/path/to/Fairliny-Gateway/fairliny-state");
 let epoch_file = PathBuf::from("/tmp/agent-epoch.sig");
 
-// Mint the active epoch and publish it to the shared revocation file —
-// the same UUID the lease carries and FileEpochSource reads back.
-let epoch = "22222222-2222-4222-8222-222222222222".to_owned();
-std::fs::write(&epoch_file, format!("{epoch}\n"))?;
-let epoch_source = Arc::new(EpochFile(epoch_file.clone()));
+// The custody owner's revocation channel: the file holds one canonical
+// UUID the owner alone rotates — FileEpochSource re-reads it on every
+// resolve. Mint a fresh UUID only when the file has no live epoch:
+// republishing a rotated-out value would un-revoke the leases it killed.
+let epoch_source: Arc<dyn LeaseEpochSource> =
+    Arc::new(FileEpochSource::new(&epoch_file));
+let epoch = match epoch_source.active_epoch()? {
+    Some(active) => active,
+    None => {
+        let fresh = uuid::Uuid::new_v4().to_string();
+        std::fs::write(&epoch_file, format!("{fresh}\n"))?;
+        fresh
+    }
+};
 
-// Custody read: the OS-keychain backend answers SecretBytes only through
-// an already-authorized native context — owner authorization (LAContext)
-// is the host's own step, custody never prompts.
+// macOS custody setup, owned by the host: the backend only carries an
+// already-authorized LAContext into SecItem — evaluating the
+// LocalAuthentication policy is the host's own step, custody never prompts.
+let la_context = unsafe { LAContext::new() };
+let authorized_context = unsafe {
+    CFType::wrap_under_get_rule(&*la_context as *const LAContext as CFTypeRef)
+};
+let context = KeychainAuthContext::from_cf_type(authorized_context);
 let keychain = Keychain::selected().expect("a usable platform store");
-let context = KeychainAuthContext::from_cf_type(authorized_context); // host's authorized LAContext
 let query = KeychainItemQuery::new("silverboom.providers", "anthropic-main")?;
+
+// One-time enrollment: the host supplies the secret once (here from an
+// operator-provided environment variable) and the backend writes a
+// user-presence-protected item — a rerun reports Duplicate and reads on,
+// so this walkthrough is safe to repeat.
+if let Ok(seed) = std::env::var("ANTHROPIC_API_KEY") {
+    let secret = SecretBytes::try_from_string(seed)?;
+    match keychain.add_item(&context, &query, &secret)? {
+        AddItemOutcome::Added | AddItemOutcome::Duplicate => {}
+    }
+}
 let secret = keychain
     .copy_secret(&context, &query)?
     .expect("anthropic-main is enrolled in custody");   // SecretBytes — never a literal
@@ -317,17 +343,9 @@ credentials.insert(
 );
 let lease = CredentialLease::new(
     credentials,
-    Duration::from_secs(1800),                // fresh expiry + monotonic deadline stamped at mint
-    epoch.clone(),                            // canonical UUID matching the epoch file
+    Duration::from_secs(1800),                // the duration bound the mint stamps
+    epoch,                                    // the live epoch read from the owner's file
     epoch_source,                             // same file FAIRLINY_EPOCH_FILE names
-    EgressScope::new(
-        vec!["api.anthropic.com".to_owned()],
-        vec![443],
-        vec!["/v1/".to_owned()],
-        vec!["POST".to_owned()],
-        vec![HeaderTemplate::new("x-api-key".to_owned(), "{secret}".to_owned())?],
-        false,
-    )?,
 )?;
 let document = lease.handoff_projection()?.to_json()?;
 // The document crosses on one inherited read-only descriptor — a pipe,

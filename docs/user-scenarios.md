@@ -189,44 +189,73 @@ Furthermore, autonomous loops without centralized accounting can burn thousands 
 ### Step-by-Step Commands & Verification
 
 1. **Issue an Ephemeral Credential Lease over the Inherited Descriptor**:
-   Using the `credential-lease` API, the parent host mints a fresh, process-bound lease and projects it into a `CredentialHandoff` document — secret bytes come straight out of custody (the `credential-lease-keychain` backend), the deadlines are stamped at mint time, and the `epoch` pins the lease to the custody owner's active epoch (`FAIRLINY_EPOCH_FILE` is the file the owner rewrites to revoke). The document's `credentialId`s are exactly what `credentialScopes` authorizes — canonical UUIDs on both sides:
+   Using the `credential-lease` API, the parent host mints a fresh, process-bound lease and projects it into a `CredentialHandoff` document — secret bytes come straight out of custody (the `credential-lease-keychain` backend), the document carries the lease's duration bound and epoch, and the `epoch` pins the lease to the custody owner's active epoch (`FAIRLINY_EPOCH_FILE` is the file the owner rewrites to revoke). The document's `credentialId`s are exactly what `credentialScopes` authorizes — canonical UUIDs on both sides:
    ```rust
-   // In the custody-owning host — mint the lease and project its handoff:
-   use credential_lease::egress::{EgressScope, HeaderTemplate};
+   // In the custody-owning host — mint the lease and project its handoff.
+   // One published dependency set compiles the host and supplies both the
+   // credential kinds and the file epoch source the sidecar understands:
+   //
+   //   [dependencies]
+   //   anyhow = "1"
+   //   credential-lease = "0.3"
+   //   credential-lease-keychain = "0.1"
+   //   fairliny-gateway = "0.1"
+   //   libc = "0.2"
+   //   uuid = { version = "1", features = ["v4"] }
+   //
+   //   [target.'cfg(target_os = "macos")'.dependencies]
+   //   core-foundation = "0.10"
+   //   objc2-local-authentication = { version = "0.3", features = ["LAContext"] }
+   use core_foundation::base::{CFType, CFTypeRef, TCFType};
    use credential_lease::lease::CredentialLease;
-   use credential_lease::{LeaseEpochSource, LeasedCredential};
-   use credential_lease_keychain::{Keychain, KeychainAuthContext, KeychainItemQuery};
-   use fairliny_gateway::leases::ProviderCredential;
+   use credential_lease::{LeaseEpochSource, LeasedCredential, SecretBytes};
+   use credential_lease_keychain::{
+       AddItemOutcome, Keychain, KeychainAuthContext, KeychainItemQuery,
+   };
+   use fairliny_gateway::leases::{FileEpochSource, ProviderCredential};
+   use objc2_local_authentication::LAContext;
    use std::collections::BTreeMap;
    use std::path::PathBuf;
    use std::sync::Arc;
    use std::time::Duration;
 
-   // The custody owner's epoch source — one canonical-UUID epoch in a file
-   // the owner alone rotates; the lease pins the value it was minted under
-   // and the sidecar re-reads the same file through FAIRLINY_EPOCH_FILE.
-   struct EpochFile(PathBuf);
-   impl LeaseEpochSource for EpochFile {
-       fn active_epoch(&self) -> anyhow::Result<Option<String>> {
-           match std::fs::read_to_string(&self.0) {
-               Ok(text) => Ok((!text.trim().is_empty()).then(|| text.trim().to_owned())),
-               Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
-               Err(error) => Err(error.into()),
-           }
+   // The custody owner's revocation channel: the file holds one canonical
+   // UUID the owner alone rotates — FileEpochSource re-reads it on every
+   // resolve. Mint a fresh UUID only when the file has no live epoch:
+   // republishing a rotated-out value would un-revoke the leases it killed.
+   let epoch_file = PathBuf::from("/tmp/agent-epoch.sig");
+   let epoch_source: Arc<dyn LeaseEpochSource> =
+       Arc::new(FileEpochSource::new(&epoch_file));
+   let epoch = match epoch_source.active_epoch()? {
+       Some(active) => active,
+       None => {
+           let fresh = uuid::Uuid::new_v4().to_string();
+           std::fs::write(&epoch_file, format!("{fresh}\n"))?;
+           fresh
+       }
+   };
+
+   // macOS custody setup, owned by the host: the backend only carries an
+   // already-authorized LAContext into SecItem — evaluating the
+   // LocalAuthentication policy is the host's own step, custody never prompts.
+   let la_context = unsafe { LAContext::new() };
+   let authorized_context = unsafe {
+       CFType::wrap_under_get_rule(&*la_context as *const LAContext as CFTypeRef)
+   };
+   let context = KeychainAuthContext::from_cf_type(authorized_context);
+   let keychain = Keychain::selected().expect("a usable platform store");
+   let query = KeychainItemQuery::new("silverboom.providers", "anthropic-main")?;
+
+   // One-time enrollment: the host supplies the secret once (here from an
+   // operator-provided environment variable) and the backend writes a
+   // user-presence-protected item — a rerun reports Duplicate and reads on,
+   // so this walkthrough is safe to repeat.
+   if let Ok(seed) = std::env::var("ANTHROPIC_API_KEY") {
+       let secret = SecretBytes::try_from_string(seed)?;
+       match keychain.add_item(&context, &query, &secret)? {
+           AddItemOutcome::Added | AddItemOutcome::Duplicate => {}
        }
    }
-
-   let epoch_file = PathBuf::from("/tmp/agent-epoch.sig");
-   let epoch = "22222222-2222-4222-8222-222222222222".to_owned();
-   std::fs::write(&epoch_file, format!("{epoch}\n"))?;   // owner mints + publishes the active epoch
-   let epoch_source = Arc::new(EpochFile(epoch_file.clone()));
-
-   // Custody read: the OS-keychain backend answers SecretBytes through an
-   // already-authorized native context — owner authorization (LAContext)
-   // stays with the host, custody never prompts.
-   let keychain = Keychain::selected().expect("a usable platform store");
-   let context = KeychainAuthContext::from_cf_type(authorized_context); // host's authorized LAContext
-   let query = KeychainItemQuery::new("silverboom.providers", "anthropic-main")?;
    let secret = keychain
        .copy_secret(&context, &query)?
        .expect("anthropic-main is enrolled in custody");  // never a literal in code or config
@@ -244,17 +273,9 @@ Furthermore, autonomous loops without centralized accounting can burn thousands 
    );
    let lease = CredentialLease::new(
        credentials,
-       Duration::from_secs(1800),                 // fresh expiry + monotonic deadline stamped at mint
-       epoch.clone(),                             // canonical UUID matching the epoch file
+       Duration::from_secs(1800),                 // the duration bound the mint stamps
+       epoch,                                     // the live epoch read from the owner's file
        epoch_source,                              // same file FAIRLINY_EPOCH_FILE names
-       EgressScope::new(
-           vec!["api.anthropic.com".to_owned()],
-           vec![443],
-           vec!["/v1/".to_owned()],
-           vec!["POST".to_owned()],
-           vec![HeaderTemplate::new("x-api-key".to_owned(), "{secret}".to_owned())?],
-           false,                                 // upstream requests never follow redirects
-       )?,
    )?;
    let document = lease.handoff_projection()?.to_json()?; // secret-bearing bytes — never a file, arg or env value
    ```
@@ -268,8 +289,9 @@ Furthermore, autonomous loops without centralized accounting can burn thousands 
    use std::process::{Command, Stdio};
 
    let fairliny_bin = "/abs/path/to/Fairliny-Gateway/target/release/fairliny";
-   let routes_path = PathBuf::from("/abs/path/to/Fairliny-Gateway/routes.json");
-   let state_root = PathBuf::from("/abs/path/to/Fairliny-Gateway/fairliny-state");
+   // The absolute path of the file Setup created — ~/.fairliny/routes.json:
+   let routes_path = PathBuf::from(env!("HOME")).join(".fairliny/routes.json");
+   let state_root = PathBuf::from(env!("HOME")).join(".fairliny");
 
    let (read_end, mut write_end) = std::io::pipe()?;
    write_end.write_all(document.expose_bytes())?;
@@ -307,7 +329,7 @@ Furthermore, autonomous loops without centralized accounting can burn thousands 
    The sidecar rebuilds its own process-bound lease from the document and the `anthropic-key` scope resolves — the `fast-code` route stays refused because its `deepseek-key` scope carries `credentialId`s the handoff does not hold, which is exactly the isolation the lease is for. `credentialScopes` keeps both entries authorized; add the DeepSeek credential to the handoff only when that route should serve.
 
 2. **Send a Prompt Request to the Sidecar**:
-   Write one JSON request per line on the sidecar's stdin; chat params are `{dialect, body, agent?}` and the body's `model` names the outward route. The `reasoning` route is Anthropic-backed, so the call uses the `anthropic-messages` dialect — the egress scope and credential lease cover exactly this forward:
+   Write one JSON request per line on the sidecar's stdin; chat params are `{dialect, body, agent?}` and the body's `model` names the outward route. The `reasoning` route is Anthropic-backed, so the call uses the `anthropic-messages` dialect — the leased `anthropic-key` credential is what this forward resolves:
    ```json
    {"id":1,"method":"chat.complete","params":{"dialect":"anthropic-messages","body":{"model":"reasoning","max_tokens":256,"messages":[{"role":"user","content":"Summarize the retry policy."}]},"agent":"claude-code"}}
    ```
@@ -400,11 +422,11 @@ When orchestrating multi-agent collaboration (e.g. Architect $\rightarrow$ Imple
    ```json
    {"protocol":"acativa.runtime.v1","id":1,"operation":"admit","payload":{"revisionDigest":"<64-hex revision digest>","semanticsDigest":"<64-hex semantics digest>","workflow":{"schema":"acativa.workflow.v1","metadata":{"id":"myapp-doc-audit","name":"Doc audit","version":"1"},"actorSlots":[{"id":"worker","kind":"actor","label":"Implementer","required":true,"sessionPolicy":"new","entry":true}],"initial":"work","states":[{"id":"work","kind":"actor","label":"work","instruction":"Audit the documentation against the code","binding":"worker"},{"id":"done","kind":"succeed","label":"done"},{"id":"failed","kind":"fail","label":"failed"}],"transitions":[{"id":"work-done","from":"work","to":"done","event":"success"},{"id":"work-failed","from":"work","to":"failed","event":"failure"}]},"bindings":[{"slotId":"worker","ordinal":0,"valueId":"agent:opencode","revision":1}],"input":{"task":"doc_audit"},"idempotencyKey":"doc-audit-2026-11-22","contextId":"doc-audit","runBinding":{"host":"chatops"}}}
    ```
-   The result carries the run the transitions name — `{"snapshot":{"runId":"run_9f2c",...},"created":true}` — and repeating the same admission under the same `idempotencyKey` returns that run with `created:false`. The host then `claim`s the next `RunCommand` under its own claimant identity against the `runId` admission returned:
+   The result carries the run the transitions name — `{"snapshot":{"runId":"run-2f4a9c1e-8b3d-4e5f-9a7c-1d2e3f4a5b6c",...},"created":true}` — and repeating the same admission under the same `idempotencyKey` returns that run with `created:false`. The engine mints `run-<uuid>` ids itself, so every later frame must name the `runId` this reply issued — a frame carrying an invented id is refused `strategy_run_not_found` rather than touching any real run. The host then `claim`s the next `RunCommand` under its own claimant identity against the `runId` admission returned:
    ```json
-   {"protocol":"acativa.runtime.v1","id":2,"operation":"claim","payload":{"runId":"run_9f2c","claimant":"worker-1","leaseUntilUnixMs":1895000000000}}
+   {"protocol":"acativa.runtime.v1","id":2,"operation":"claim","payload":{"runId":"run-2f4a9c1e-8b3d-4e5f-9a7c-1d2e3f4a5b6c","claimant":"worker-1","leaseUntilUnixMs":1895000000000}}
    ```
-   The claimed command's `id` and `attemptToken` — e.g. `{"id":"cmd_audit_1","stateId":"work","attempt":1,"attemptToken":"att_7d3e",...}` — are the exact identities the transition events below carry as `command_id` and `attempt_token`; a start or completion naming any other pair is refused.
+   The claimed command's `id` and `attemptToken` — e.g. `{"id":"command:9e1f2a3b4c5d6e7f8a9b0c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e1f","stateId":"work","kind":"actor","status":"claimed","attempt":1,"attemptToken":"attempt:1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b",...}` — are the exact identities the transition events below carry as `command_id` and `attempt_token`; a start or completion naming any other pair is refused. Both are content-derived `command:<sha256>` / `attempt:<sha256>` values the engine minted — there is nothing to invent and nothing to copy from another run.
 
 2. **Apply the Gate Verdict Before the Transition Commits**:
    Before starting the claimed command, the host evaluates the `dispatch` event against the registered gates — the `dispatch` gate wants the complete contract (`completion_channel`, `write_paths`, `acceptance`, `notification`), the `handoff` gate a durable `HandoffIndex` (inline `handoff_index` or a verified `handoff_ref`/`handoff_sha256`) standing behind the dispatch, and the `resource` gate a shared-resource manifest to conflict-check (`manifest` inline TOML or `manifest_path`); `aor` exits `0` (Allow), `10` (Warn) or `20` (Refuse):
@@ -419,22 +441,16 @@ When orchestrating multi-agent collaboration (e.g. Architect $\rightarrow$ Imple
    ```
    Only an `Allow` (or a `Warn` the host's policy accepts) lets the host send the start transition — carried on the identities `claim` returned:
    ```json
-   {"protocol":"acativa.runtime.v1","id":3,"operation":"event","payload":{"runId":"run_9f2c","claimant":"worker-1","event":{"type":"command-started","command_id":"cmd_audit_1","attempt_token":"att_7d3e"}}}
+   {"protocol":"acativa.runtime.v1","id":3,"operation":"event","payload":{"runId":"run-2f4a9c1e-8b3d-4e5f-9a7c-1d2e3f4a5b6c","claimant":"worker-1","event":{"type":"command-started","command_id":"command:9e1f2a3b4c5d6e7f8a9b0c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e1f","attempt_token":"attempt:1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b"}}}
    ```
-   The host runs the effect on its own execution boundary. When the Implementer claims completion, the host runs the `verify` gate *before* sending the completing transition — and the verdict decides which branch follows. The gate reads `detail.command`, the verification command the worker actually ran: a missing `command` is only a `Warn` (exit `10`), an empty one a `High` rejection, and neither reaches `Allow`. A real check names the executed command and binds it to the HEAD it validated:
-   ```sh
-   aor check verify '{"task":"doc_audit","command":"cargo test --test docs_audit","head_sha":"a3f757e0a3f757e0a3f757e0a3f757e0a3f757e0","result":"pass"}'
-   ```
-   ```
-   [verify] (info) [verify.targeted] targeted verification
-   [verify] (info) [verify.evidence_bound] verification evidence bound to HEAD a3f757e0
-   verdict: allow
-   ```
-   Only on `Allow` (exit `0`) does the host settle the outcome — with the same `runId`, command `id` and `attemptToken` the `admit` and `claim` replies issued, plus a durable receipt:
+   A `snapshot` now reads the run three steps in — `Start` at admission, `CommandClaimed` and `CommandStarted` each consumed exactly one sequence:
    ```json
-   {"protocol":"acativa.runtime.v1","id":4,"operation":"complete","payload":{"runId":"run_9f2c","claimant":"worker-1","event":{"type":"command-succeeded","command_id":"cmd_audit_1","attempt_token":"att_7d3e","output":{"summary":"docs audited"}},"receipt":{"exit":"ok"}}}
+   {"protocol":"acativa.runtime.v1","id":4,"operation":"snapshot","payload":{"runId":"run-2f4a9c1e-8b3d-4e5f-9a7c-1d2e3f4a5b6c"}}
    ```
-   On `Refuse` (exit `20`) the host sends no `complete` — no transition commits, the command stays `running` under its open claim, and `recover` later drains the expired claim back through the run's attempt budget instead of the state machine advancing on an unverified claim. A reproducible refusal is an empty `command`:
+   ```
+   {"runId":"run-2f4a9c1e-8b3d-4e5f-9a7c-1d2e3f4a5b6c","status":"running","sequence":3,"activeStates":["work"],"completedStates":[]}
+   ```
+   The host runs the effect on its own execution boundary. When the Implementer claims completion, the host runs the `verify` gate *before* sending the completing transition — and the verdict decides which branch follows. The gate reads `detail.command`, the verification command the worker actually ran: a missing `command` is only a `Warn` (exit `10`), an empty one a `High` refusal, and neither reaches `Allow`. A reproducible refusal is an empty `command`:
    ```sh
    aor check verify '{"task":"doc_audit","command":""}'
    ```
@@ -442,15 +458,27 @@ When orchestrating multi-agent collaboration (e.g. Architect $\rightarrow$ Imple
    [verify] (HIGH) [verify.command_empty] verify event has an empty command — no substantive check
    verdict: refuse
    ```
-   The snapshots taken immediately before and after that refusal prove the step did not move — both replies report `work` still in `activeStates`, `completedStates` unchanged, and `sequence` unmoved:
+   On `Refuse` (exit `20`) the host sends no `complete` — no transition commits, the command stays `running` under its open claim, and `recover` later drains the expired claim back through the run's attempt budget instead of the state machine advancing on an unverified claim. The snapshot taken immediately after the refusal is identical to the one before it — same `runId`, `status`, `sequence` and state sets — proving the step did not move:
    ```json
-   {"protocol":"acativa.runtime.v1","id":5,"operation":"snapshot","payload":{"runId":"run_9f2c"}}
-   {"protocol":"acativa.runtime.v1","id":6,"operation":"snapshot","payload":{"runId":"run_9f2c"}}
+   {"protocol":"acativa.runtime.v1","id":5,"operation":"snapshot","payload":{"runId":"run-2f4a9c1e-8b3d-4e5f-9a7c-1d2e3f4a5b6c"}}
    ```
    ```
-   {"runId":"run_9f2c","status":"running","sequence":2,"activeStates":["work"],"completedStates":[]}
-   {"runId":"run_9f2c","status":"running","sequence":2,"activeStates":["work"],"completedStates":[]}
+   {"runId":"run-2f4a9c1e-8b3d-4e5f-9a7c-1d2e3f4a5b6c","status":"running","sequence":3,"activeStates":["work"],"completedStates":[]}
    ```
+   A real check names the executed command and binds it to the HEAD it validated — here the repository's own Playwright smoke suite (`npm test`, a full-suite run the gate records once per task and would warn on repeating) against the tested commit:
+   ```sh
+   aor check verify '{"task":"doc_audit","command":"npm test","head_sha":"86ac250be64f72d7f7b572fe32f9d5cb1a6f65f8","result":"pass"}'
+   ```
+   ```
+   [verify] (info) [verify.full_first] first full regression recorded
+   [verify] (info) [verify.evidence_bound] verification evidence bound to HEAD 86ac250b
+   verdict: allow
+   ```
+   Only on `Allow` (exit `0`) does the host settle the outcome — with the same `runId`, command `id` and `attemptToken` the `admit` and `claim` replies issued, plus a durable receipt:
+   ```json
+   {"protocol":"acativa.runtime.v1","id":6,"operation":"complete","payload":{"runId":"run-2f4a9c1e-8b3d-4e5f-9a7c-1d2e3f4a5b6c","claimant":"worker-1","event":{"type":"command-succeeded","command_id":"command:9e1f2a3b4c5d6e7f8a9b0c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e1f","attempt_token":"attempt:1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b","output":{"summary":"docs audited"}},"receipt":{"exit":"ok"}}}
+   ```
+   The settlement is exactly one reducer step — the next `snapshot` reports `sequence` 4, one past the pair that proved the refusal never moved the run.
 
 3. **Verify the Integrity Chain**:
    Every state transition and gate decision is logged into an append-only SQLite observation table chained by SHA-256 hashes in `$AGENTOPS_HOME/agentops.db` (or `~/.agentops`):
