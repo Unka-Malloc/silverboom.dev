@@ -224,79 +224,11 @@ Protect upstream LLM keys with time-bounded, revocable leases instead of leaking
 cd ../Credential-Lease && cargo build --release
 # Exercise the deterministic handoff fixture end-to-end
 cargo test --test handoff_flow
-```
 
-```rust
-// In the custody-owning host — mint the lease, project the handoff, spawn:
-use credential_lease::egress::{EgressScope, HeaderTemplate};
-use credential_lease::lease::CredentialLease;
-use credential_lease::{LeasedCredential, SecretBytes};
-use std::collections::BTreeMap;
-use std::io::Write;
-use std::os::fd::IntoRawFd;
-use std::os::unix::process::CommandExt;
-use std::process::{Command, Stdio};
-use std::time::Duration;
-
-// ProviderCredential is the kind family fairliny consumes (ApiKey | Bearer,
-// schema "fairliny.provider-credentials.handoff.v1").
-let mut credentials = BTreeMap::new();
-credentials.insert(
-    ProviderCredential::ApiKey,
-    vec![LeasedCredential::new(
-        "11111111-1111-4111-8111-111111111111".to_owned(), // authorized by the "anthropic-key" scope in routes.json
-        keychain.secret("anthropic-main")?,   // SecretBytes read from custody — never a literal
-        None,
-    )?],
-);
-let lease = CredentialLease::new(
-    credentials,
-    Duration::from_secs(1800),                // fresh expiry + monotonic deadline stamped at mint
-    epoch.clone(),                            // custody owner's active epoch
-    epoch_source,                             // reads FAIRLINY_EPOCH_FILE's owner
-    EgressScope::new(
-        vec!["api.anthropic.com".to_owned()],
-        vec![443],
-        vec!["/v1/".to_owned()],
-        vec!["POST".to_owned()],
-        vec![HeaderTemplate::new("x-api-key".to_owned(), "{secret}".to_owned())?],
-        false,
-    )?,
-)?;
-let document = lease.handoff_projection()?.to_json()?;
-// The document crosses on one inherited read-only descriptor — a pipe,
-// never a disk file; descriptor numbers below 3 are refused:
-let (read_end, mut write_end) = std::io::pipe()?;
-write_end.write_all(document.expose_bytes())?;
-drop(write_end);
-let handoff_fd = read_end.into_raw_fd();
-let mut child = unsafe {
-    Command::new("fairliny")
-        .arg("serve")
-        .env("FAIRLINY_CONFIG", routes_path)
-        .env("FAIRLINY_STATE_ROOT", state_root)
-        .env("FAIRLINY_HANDOFF_FD", "3")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .pre_exec(move || {
-            if libc::dup2(handoff_fd, 3) == -1 {
-                return Err(std::io::Error::last_os_error());
-            }
-            Ok(())
-        })
-        .spawn()?
-};
-```
-
-### Step 5: Route Model Calls with Live Token Metering
-The `fairliny` model gateway runs `metera` usage accounting beside every forward:
-
-```sh
+# Build the gateway binary and write the routing table *before* the spawn:
+# `fairliny serve` reads FAIRLINY_CONFIG at startup, so a config written
+# afterwards would leave the child running an empty route set.
 cd ../Fairliny-Gateway && cargo build --release
-alias fairliny="./target/release/fairliny"
-
-# Create minimal model routing table — api-key/bearer routes require a
-# declared credential scope naming the credentialIds the handoff may carry
 cat << 'EOF' > routes.json
 {
   "upstreamDeadlineSecs": 30,
@@ -315,15 +247,135 @@ cat << 'EOF' > routes.json
   ]
 }
 EOF
+mkdir -p fairliny-state
 ```
-The Step 4 spawn already launches `fairliny serve` against this config with the fresh handoff on descriptor 3. The sidecar resolves the `anthropic-key` scope only because the document carries the authorized `credentialId` — a scope the handoff lacks fails closed rather than borrowing another credential. Requests and replies are one JSON object per line on stdio; the body's `model` names the outward route:
+
+```rust
+// In the custody-owning host — mint the lease, project the handoff, spawn:
+use credential_lease::egress::{EgressScope, HeaderTemplate};
+use credential_lease::lease::CredentialLease;
+use credential_lease::{LeaseEpochSource, LeasedCredential};
+use credential_lease_keychain::{Keychain, KeychainAuthContext, KeychainItemQuery};
+use fairliny_gateway::leases::ProviderCredential;
+use std::collections::BTreeMap;
+use std::io::Write;
+use std::os::fd::IntoRawFd;
+use std::os::unix::process::CommandExt;
+use std::path::PathBuf;
+use std::process::{Command, Stdio};
+use std::sync::Arc;
+use std::time::Duration;
+
+// The custody owner's revocation channel: the epoch is a canonical UUID
+// the owner writes into a file it alone rotates — the lease pins the
+// value it was minted under and the sidecar re-reads the same file
+// through FAIRLINY_EPOCH_FILE on every resolve.
+struct EpochFile(PathBuf);
+impl LeaseEpochSource for EpochFile {
+    fn active_epoch(&self) -> anyhow::Result<Option<String>> {
+        match std::fs::read_to_string(&self.0) {
+            Ok(text) => Ok((!text.trim().is_empty()).then(|| text.trim().to_owned())),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(error.into()),
+        }
+    }
+}
+
+// The paths the child consumes — `Command::new` resolves PATH entries but
+// never shell aliases, so spawn the built executable by its real path.
+let fairliny_bin = "/abs/path/to/Fairliny-Gateway/target/release/fairliny";
+let routes_path = PathBuf::from("/abs/path/to/Fairliny-Gateway/routes.json");
+let state_root = PathBuf::from("/abs/path/to/Fairliny-Gateway/fairliny-state");
+let epoch_file = PathBuf::from("/tmp/agent-epoch.sig");
+
+// Mint the active epoch and publish it to the shared revocation file —
+// the same UUID the lease carries and FileEpochSource reads back.
+let epoch = "22222222-2222-4222-8222-222222222222".to_owned();
+std::fs::write(&epoch_file, format!("{epoch}\n"))?;
+let epoch_source = Arc::new(EpochFile(epoch_file.clone()));
+
+// Custody read: the OS-keychain backend answers SecretBytes only through
+// an already-authorized native context — owner authorization (LAContext)
+// is the host's own step, custody never prompts.
+let keychain = Keychain::selected().expect("a usable platform store");
+let context = KeychainAuthContext::from_cf_type(authorized_context); // host's authorized LAContext
+let query = KeychainItemQuery::new("silverboom.providers", "anthropic-main")?;
+let secret = keychain
+    .copy_secret(&context, &query)?
+    .expect("anthropic-main is enrolled in custody");   // SecretBytes — never a literal
+
+// ProviderCredential is the kind family fairliny consumes (ApiKey | Bearer,
+// schema "fairliny.provider-credentials.handoff.v1").
+let mut credentials = BTreeMap::new();
+credentials.insert(
+    ProviderCredential::ApiKey,
+    vec![LeasedCredential::new(
+        "11111111-1111-4111-8111-111111111111".to_owned(), // authorized by the "anthropic-key" scope in routes.json
+        secret,
+        None,
+    )?],
+);
+let lease = CredentialLease::new(
+    credentials,
+    Duration::from_secs(1800),                // fresh expiry + monotonic deadline stamped at mint
+    epoch.clone(),                            // canonical UUID matching the epoch file
+    epoch_source,                             // same file FAIRLINY_EPOCH_FILE names
+    EgressScope::new(
+        vec!["api.anthropic.com".to_owned()],
+        vec![443],
+        vec!["/v1/".to_owned()],
+        vec!["POST".to_owned()],
+        vec![HeaderTemplate::new("x-api-key".to_owned(), "{secret}".to_owned())?],
+        false,
+    )?,
+)?;
+let document = lease.handoff_projection()?.to_json()?;
+// The document crosses on one inherited read-only descriptor — a pipe,
+// never a disk file; descriptor numbers below 3 are refused:
+let (read_end, mut write_end) = std::io::pipe()?;
+write_end.write_all(document.expose_bytes())?;
+drop(write_end);
+let handoff_fd = read_end.into_raw_fd();
+let mut child = unsafe {
+    Command::new(fairliny_bin)
+        .arg("serve")
+        .env("FAIRLINY_CONFIG", &routes_path)
+        .env("FAIRLINY_STATE_ROOT", &state_root)
+        .env("FAIRLINY_HANDOFF_FD", "3")
+        .env("FAIRLINY_EPOCH_FILE", &epoch_file)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .pre_exec(move || {
+            // Descriptor 3 must survive the exec: dup2 clears close-on-exec
+            // on the *new* number, but dup2(3, 3) is a no-op — when the
+            // pipe's read end already landed on 3 its flag must be cleared
+            // explicitly or the child inherits nothing.
+            if handoff_fd == 3 {
+                let flags = libc::fcntl(handoff_fd, libc::F_GETFD);
+                if flags == -1
+                    || libc::fcntl(handoff_fd, libc::F_SETFD, flags & !libc::FD_CLOEXEC) == -1
+                {
+                    return Err(std::io::Error::last_os_error());
+                }
+            } else if libc::dup2(handoff_fd, 3) == -1 {
+                return Err(std::io::Error::last_os_error());
+            }
+            Ok(())
+        })
+        .spawn()?
+};
+```
+
+### Step 5: Route Model Calls with Live Token Metering
+The `fairliny` model gateway runs `metera` usage accounting beside every forward. The Step 4 spawn already launched `fairliny serve` against `routes.json` with the fresh handoff on descriptor 3 and the shared epoch file under `FAIRLINY_EPOCH_FILE`. `api-key`/`bearer` routes require a declared credential scope naming the `credentialId`s the handoff may carry — the `anthropic-key` scope resolves only because the document carries the authorized `credentialId`, and a scope the handoff lacks fails closed rather than borrowing another credential. Requests and replies are one JSON object per line on stdio; the body's `model` names the outward route:
 ```json
 {"id":1,"method":"chat.complete","params":{"dialect":"anthropic-messages","body":{"model":"claude-sonnet-5-5","max_tokens":256,"messages":[{"role":"user","content":"ping"}]},"agent":"claude-code"}}
 ```
-*Reply*: `{"id":1,"result":{"body":{...},"losses":[]}}` (or `{"id":1,"error":"credential_lease_unavailable"}` when no lease was handed over). Metrics are collected locally and returned as Prometheus/OpenMetrics text by the `metrics.exposition` method — the host owns any HTTP listener that mounts it; `fairliny` opens no socket:
+*Reply*: `{"id":1,"result":{"body":{...},"losses":[]}}` (or `{"id":1,"error":"credential_lease_unavailable"}` when no lease was handed over). Metrics are collected locally and returned as Prometheus/OpenMetrics text by the `metrics.exposition` method — the reply carries it under `result.exposition` beside the OpenMetrics `contentType`; the host owns any HTTP listener that mounts it; `fairliny` opens no socket:
 ```json
 {"id":2,"method":"metrics.exposition"}
 ```
+*Reply*: `{"id":2,"result":{"contentType":"text/plain; version=0.0.4","exposition":"<the text below>"}}` — after the completed call, `result.exposition` holds the settled usage series and admission counters:
 ```text
 # HELP metera_gateway_agent_requests_total Requests the local LLM gateway handled, per day and calling agent.
 # TYPE metera_gateway_agent_requests_total counter

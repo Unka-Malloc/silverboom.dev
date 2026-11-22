@@ -83,19 +83,19 @@ When attempting to supervise these agents or integrate them into a central devel
      }
    }
    ```
-   *Expected Response* (reformatted here for readability — the wire reply is one line): the supervised session is registered, but `nativeSessionId` is empty because no `claude` process has run yet — the CLI lane learns the native id from the first turn's `system/init` event:
+   *Expected Response* (reformatted here for readability — the wire reply is one line): the sidecar names the session itself (`a4aa-1`, `a4aa-2`, …), `nativeSessionId` is empty because no `claude` process has run yet — the CLI lane learns the native id from the first turn's `system/init` event — and `permissionPrompts` is `false` because the CLI lane declares no interactive permission channel:
    ```json
    {
      "jsonrpc": "2.0",
      "id": 1,
      "result": {
-       "sessionId": "sess_01JMWK49208X9Q",
+       "sessionId": "a4aa-1",
        "nativeSessionId": "",
        "capabilities": {
          "streaming": true,
          "cancellation": true,
          "sessionResume": true,
-         "permissionPrompts": true
+         "permissionPrompts": false
        },
        "agentInfo": null,
        "sessionState": null
@@ -104,15 +104,15 @@ When attempting to supervise these agents or integrate them into a central devel
    ```
 
 3. **Dispatch a Turn**:
-   The first `session/prompt` spawns the `claude` child for this turn; its reply carries the `nativeSessionId` learned from `system/init`, and `sessionResume` uses it through `resumeArgs`:
+   The first `session/prompt` spawns the `claude` child for this turn; its reply carries the `nativeSessionId` learned from `system/init`, and `sessionResume` uses it through `resumeArgs`. `sessionId` is the value `session/open` returned — `result.sessionId`, never a placeholder:
    ```json
-   {"jsonrpc":"2.0","id":2,"method":"session/prompt","params":{"sessionId":"sess_01JMWK49208X9Q","text":"Analyze the compilation errors in src/main.rs"}}
+   {"jsonrpc":"2.0","id":2,"method":"session/prompt","params":{"sessionId":"a4aa-1","text":"Analyze the compilation errors in src/main.rs"}}
    ```
 
 4. **Graceful Cancellation**:
    If the agent gets stuck in a loop, issue an id-bearing `session/cancel` request (notification-style cancels without an `id` are ignored with a stderr warning):
    ```json
-   {"jsonrpc":"2.0","id":3,"method":"session/cancel","params":{"sessionId":"sess_01JMWK49208X9Q"}}
+   {"jsonrpc":"2.0","id":3,"method":"session/cancel","params":{"sessionId":"a4aa-1"}}
    ```
    `a4aa` sends `SIGINT` to the process group, waits for a grace period, and escalates to `SIGKILL` only if the process fails to terminate, guaranteeing zero leaked background processes.
 
@@ -161,8 +161,8 @@ Furthermore, autonomous loops without centralized accounting can burn thousands 
    {
      "upstreamDeadlineSecs": 30,
      "credentialScopes": {
-       "deepseek-key": ["<credentialId>"],
-       "anthropic-key": ["<otherCredentialId>"]
+       "deepseek-key": ["33333333-3333-4333-8333-333333333333"],
+       "anthropic-key": ["11111111-1111-4111-8111-111111111111"]
      },
      "routes": [
        {
@@ -189,14 +189,47 @@ Furthermore, autonomous loops without centralized accounting can burn thousands 
 ### Step-by-Step Commands & Verification
 
 1. **Issue an Ephemeral Credential Lease over the Inherited Descriptor**:
-   Using the `credential-lease` API, the parent host mints a fresh, process-bound lease and projects it into a `CredentialHandoff` document — secret bytes come straight out of custody (the `credential-lease-keychain` backend), the deadlines are stamped at mint time, and the `epoch` pins the lease to the custody owner's active epoch (`FAIRLINY_EPOCH_FILE` is the file the owner rewrites to revoke). The document's `credentialId`s are exactly what `credentialScopes` authorizes:
+   Using the `credential-lease` API, the parent host mints a fresh, process-bound lease and projects it into a `CredentialHandoff` document — secret bytes come straight out of custody (the `credential-lease-keychain` backend), the deadlines are stamped at mint time, and the `epoch` pins the lease to the custody owner's active epoch (`FAIRLINY_EPOCH_FILE` is the file the owner rewrites to revoke). The document's `credentialId`s are exactly what `credentialScopes` authorizes — canonical UUIDs on both sides:
    ```rust
    // In the custody-owning host — mint the lease and project its handoff:
    use credential_lease::egress::{EgressScope, HeaderTemplate};
    use credential_lease::lease::CredentialLease;
-   use credential_lease::{LeasedCredential, SecretBytes};
+   use credential_lease::{LeaseEpochSource, LeasedCredential};
+   use credential_lease_keychain::{Keychain, KeychainAuthContext, KeychainItemQuery};
+   use fairliny_gateway::leases::ProviderCredential;
    use std::collections::BTreeMap;
+   use std::path::PathBuf;
+   use std::sync::Arc;
    use std::time::Duration;
+
+   // The custody owner's epoch source — one canonical-UUID epoch in a file
+   // the owner alone rotates; the lease pins the value it was minted under
+   // and the sidecar re-reads the same file through FAIRLINY_EPOCH_FILE.
+   struct EpochFile(PathBuf);
+   impl LeaseEpochSource for EpochFile {
+       fn active_epoch(&self) -> anyhow::Result<Option<String>> {
+           match std::fs::read_to_string(&self.0) {
+               Ok(text) => Ok((!text.trim().is_empty()).then(|| text.trim().to_owned())),
+               Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+               Err(error) => Err(error.into()),
+           }
+       }
+   }
+
+   let epoch_file = PathBuf::from("/tmp/agent-epoch.sig");
+   let epoch = "22222222-2222-4222-8222-222222222222".to_owned();
+   std::fs::write(&epoch_file, format!("{epoch}\n"))?;   // owner mints + publishes the active epoch
+   let epoch_source = Arc::new(EpochFile(epoch_file.clone()));
+
+   // Custody read: the OS-keychain backend answers SecretBytes through an
+   // already-authorized native context — owner authorization (LAContext)
+   // stays with the host, custody never prompts.
+   let keychain = Keychain::selected().expect("a usable platform store");
+   let context = KeychainAuthContext::from_cf_type(authorized_context); // host's authorized LAContext
+   let query = KeychainItemQuery::new("silverboom.providers", "anthropic-main")?;
+   let secret = keychain
+       .copy_secret(&context, &query)?
+       .expect("anthropic-main is enrolled in custody");  // never a literal in code or config
 
    // ProviderCredential is the kind family fairliny consumes (ApiKey | Bearer,
    // schema "fairliny.provider-credentials.handoff.v1").
@@ -204,16 +237,16 @@ Furthermore, autonomous loops without centralized accounting can burn thousands 
    credentials.insert(
        ProviderCredential::ApiKey,
        vec![LeasedCredential::new(
-           "<otherCredentialId>".to_owned(),      // authorized by the "anthropic-key" scope in routes.json
-           keychain.secret("anthropic-main")?,    // SecretBytes read from custody — never a literal in code or config
+           "11111111-1111-4111-8111-111111111111".to_owned(),  // authorized by the "anthropic-key" scope in routes.json
+           secret,
            None,                                  // no per-credential expiry beyond the lease itself
        )?],
    );
    let lease = CredentialLease::new(
        credentials,
        Duration::from_secs(1800),                 // fresh expiry + monotonic deadline stamped at mint
-       epoch.clone(),                             // the custody owner's active epoch id
-       epoch_source,                              // reads the file the owner rotates to revoke
+       epoch.clone(),                             // canonical UUID matching the epoch file
+       epoch_source,                              // same file FAIRLINY_EPOCH_FILE names
        EgressScope::new(
            vec!["api.anthropic.com".to_owned()],
            vec![443],
@@ -225,7 +258,7 @@ Furthermore, autonomous loops without centralized accounting can burn thousands 
    )?;
    let document = lease.handoff_projection()?.to_json()?; // secret-bearing bytes — never a file, arg or env value
    ```
-   The document then crosses to the sidecar on one inherited read-only descriptor whose number `FAIRLINY_HANDOFF_FD` names (descriptor numbers below 3 are refused — a missing or misspelled setup can never fall back to reading stdin):
+   The document then crosses to the sidecar on one inherited read-only descriptor whose number `FAIRLINY_HANDOFF_FD` names (descriptor numbers below 3 are refused — a missing or misspelled setup can never fall back to reading stdin). `routes.json` must already exist: `fairliny serve` reads `FAIRLINY_CONFIG` once at startup, and `Command::new` resolves `PATH` entries but never shell aliases, so the spawn names the built executable by its real path:
    ```rust
    // The host hands the document's read end to the child as descriptor 3
    // — a one-way pipe, never a disk file:
@@ -234,23 +267,36 @@ Furthermore, autonomous loops without centralized accounting can burn thousands 
    use std::os::unix::process::CommandExt;
    use std::process::{Command, Stdio};
 
+   let fairliny_bin = "/abs/path/to/Fairliny-Gateway/target/release/fairliny";
+   let routes_path = PathBuf::from("/abs/path/to/Fairliny-Gateway/routes.json");
+   let state_root = PathBuf::from("/abs/path/to/Fairliny-Gateway/fairliny-state");
+
    let (read_end, mut write_end) = std::io::pipe()?;
    write_end.write_all(document.expose_bytes())?;
    drop(write_end);                              // EOF signals the document's end
    let handoff_fd = read_end.into_raw_fd();
    let mut child = unsafe {
-       Command::new("fairliny")
+       Command::new(fairliny_bin)
            .arg("serve")
-           .env("FAIRLINY_CONFIG", routes_path)
-           .env("FAIRLINY_STATE_ROOT", state_root)
+           .env("FAIRLINY_CONFIG", &routes_path)
+           .env("FAIRLINY_STATE_ROOT", &state_root)
            .env("FAIRLINY_HANDOFF_FD", "3")
-           .env("FAIRLINY_EPOCH_FILE", "/tmp/agent-epoch.sig")
+           .env("FAIRLINY_EPOCH_FILE", &epoch_file)
            .stdin(Stdio::piped())
            .stdout(Stdio::piped())
            .pre_exec(move || {
-               // dup2 makes descriptor 3 the inherited read end; it is
-               // already inheritable across the exec, read-only by pipe.
-               if libc::dup2(handoff_fd, 3) == -1 {
+               // Descriptor 3 must survive the exec: dup2 clears
+               // close-on-exec on the *new* number, but dup2(3, 3) is a
+               // no-op — when the read end already landed on 3 its flag
+               // must be cleared explicitly or the child inherits nothing.
+               if handoff_fd == 3 {
+                   let flags = libc::fcntl(handoff_fd, libc::F_GETFD);
+                   if flags == -1
+                       || libc::fcntl(handoff_fd, libc::F_SETFD, flags & !libc::FD_CLOEXEC) == -1
+                   {
+                       return Err(std::io::Error::last_os_error());
+                   }
+               } else if libc::dup2(handoff_fd, 3) == -1 {
                    return Err(std::io::Error::last_os_error());
                }
                Ok(())
@@ -272,7 +318,7 @@ Furthermore, autonomous loops without centralized accounting can burn thousands 
    ```json
    {"id":2,"method":"metrics.exposition"}
    ```
-   *Response body* — after the completed `reasoning` call, the settled usage and the admission counters for the outward route:
+   *Reply*: `{"id":2,"result":{"contentType":"text/plain; version=0.0.4","exposition":"<the text below>"}}` — after the completed `reasoning` call, `result.exposition` holds the settled usage and the admission counters for the outward route:
    ```text
    # HELP metera_gateway_agent_requests_total Requests the local LLM gateway handled, per day and calling agent.
    # TYPE metera_gateway_agent_requests_total counter
@@ -288,9 +334,9 @@ Furthermore, autonomous loops without centralized accounting can burn thousands 
    ```
 
 4. **Emergency Instant Revocation**:
-   To immediately cut off an agent's access to external models, rotate the epoch file:
+   To immediately cut off an agent's access to external models, the custody owner mints a fresh epoch into the file:
    ```sh
-   echo $(date +%s) > /tmp/agent-epoch.sig
+   uuidgen | tr 'A-F' 'a-f' > /tmp/agent-epoch.sig
    ```
    The next credential resolution fails the very next forward with a `credential_lease_revoked` error reply — without having to terminate running agent processes or revoke production cloud keys.
 
@@ -361,27 +407,50 @@ When orchestrating multi-agent collaboration (e.g. Architect $\rightarrow$ Imple
    The claimed command's `id` and `attemptToken` — e.g. `{"id":"cmd_audit_1","stateId":"work","attempt":1,"attemptToken":"att_7d3e",...}` — are the exact identities the transition events below carry as `command_id` and `attempt_token`; a start or completion naming any other pair is refused.
 
 2. **Apply the Gate Verdict Before the Transition Commits**:
-   Before starting the claimed command, the host evaluates the `dispatch` event against the registered gates — the `handoff` gate wants a durable `HandoffIndex` (inline `handoff_index` or a verified `handoff_ref`/`handoff_sha256`) standing behind the dispatch; `aor` exits `0` (Allow), `10` (Warn) or `20` (Refuse):
+   Before starting the claimed command, the host evaluates the `dispatch` event against the registered gates — the `dispatch` gate wants the complete contract (`completion_channel`, `write_paths`, `acceptance`, `notification`), the `handoff` gate a durable `HandoffIndex` (inline `handoff_index` or a verified `handoff_ref`/`handoff_sha256`) standing behind the dispatch, and the `resource` gate a shared-resource manifest to conflict-check (`manifest` inline TOML or `manifest_path`); `aor` exits `0` (Allow), `10` (Warn) or `20` (Refuse):
    ```sh
-   aor check dispatch '{"task":"doc_audit","author":"worker-1","handoff_index":{"conclusions":["api docs match code"],"verified":["cargo test passed"],"files":[{"path":"docs/index.md","status":"modified"}],"decisions":["d-014"],"risks":["flr examples unverified"]}}'
+   aor check dispatch '{"task":"doc_audit","author":"worker-1","completion_channel":"worker-1.done","write_paths":["docs/"],"acceptance":"docs match code","notification":"on_complete","manifest":"[[resource]]\nname = \"docs\"\nkind = \"path\"\nexclusive = true","resources":["docs"],"active_leases":[],"handoff_index":{"conclusions":["api docs match code"],"verified":["cargo test passed"],"files":[{"path":"docs/index.md","status":"modified"}],"decisions":["d-014"],"risks":["flr examples unverified"]}}'
+   ```
+   ```
+   [dispatch] (info) dispatch contract complete
+   [handoff] (info) [handoff.index_persisted] handoff index persisted: handoff/1763817600000.json
+   [resource] (info) [resource.clean] resource check clean
+   verdict: allow
    ```
    Only an `Allow` (or a `Warn` the host's policy accepts) lets the host send the start transition — carried on the identities `claim` returned:
    ```json
    {"protocol":"acativa.runtime.v1","id":3,"operation":"event","payload":{"runId":"run_9f2c","claimant":"worker-1","event":{"type":"command-started","command_id":"cmd_audit_1","attempt_token":"att_7d3e"}}}
    ```
-   The host runs the effect on its own execution boundary. When the Implementer claims completion, the host runs the `verify` gate *before* sending the completing transition — the verdict decides which branch follows:
+   The host runs the effect on its own execution boundary. When the Implementer claims completion, the host runs the `verify` gate *before* sending the completing transition — and the verdict decides which branch follows. The gate reads `detail.command`, the verification command the worker actually ran: a missing `command` is only a `Warn` (exit `10`), an empty one a `High` rejection, and neither reaches `Allow`. A real check names the executed command and binds it to the HEAD it validated:
    ```sh
-   aor check verify '{"task": "doc_audit", "author": "worker-1", "status": "passed"}'
+   aor check verify '{"task":"doc_audit","command":"cargo test --test docs_audit","head_sha":"a3f757e0a3f757e0a3f757e0a3f757e0a3f757e0","result":"pass"}'
    ```
-   On `Allow`, the host settles the outcome with the same command and attempt identities plus a durable receipt:
+   ```
+   [verify] (info) [verify.targeted] targeted verification
+   [verify] (info) [verify.evidence_bound] verification evidence bound to HEAD a3f757e0
+   verdict: allow
+   ```
+   Only on `Allow` (exit `0`) does the host settle the outcome — with the same `runId`, command `id` and `attemptToken` the `admit` and `claim` replies issued, plus a durable receipt:
    ```json
    {"protocol":"acativa.runtime.v1","id":4,"operation":"complete","payload":{"runId":"run_9f2c","claimant":"worker-1","event":{"type":"command-succeeded","command_id":"cmd_audit_1","attempt_token":"att_7d3e","output":{"summary":"docs audited"}},"receipt":{"exit":"ok"}}}
    ```
-   On `Refuse` (exit `20`) the host sends no `complete` — no transition commits, the command stays `running` under its open claim, and `recover` later drains the expired claim back through the run's attempt budget instead of the state machine advancing on an unverified claim. A `snapshot` confirms the step did not move:
+   On `Refuse` (exit `20`) the host sends no `complete` — no transition commits, the command stays `running` under its open claim, and `recover` later drains the expired claim back through the run's attempt budget instead of the state machine advancing on an unverified claim. A reproducible refusal is an empty `command`:
+   ```sh
+   aor check verify '{"task":"doc_audit","command":""}'
+   ```
+   ```
+   [verify] (HIGH) [verify.command_empty] verify event has an empty command — no substantive check
+   verdict: refuse
+   ```
+   The snapshots taken immediately before and after that refusal prove the step did not move — both replies report `work` still in `activeStates`, `completedStates` unchanged, and `sequence` unmoved:
    ```json
    {"protocol":"acativa.runtime.v1","id":5,"operation":"snapshot","payload":{"runId":"run_9f2c"}}
+   {"protocol":"acativa.runtime.v1","id":6,"operation":"snapshot","payload":{"runId":"run_9f2c"}}
    ```
-   The returned `RunSnapshot` shows `work` still among `activeStates`, `completedStates` unchanged, and `sequence` unmoved — reproducible proof that the refusal held.
+   ```
+   {"runId":"run_9f2c","status":"running","sequence":2,"activeStates":["work"],"completedStates":[]}
+   {"runId":"run_9f2c","status":"running","sequence":2,"activeStates":["work"],"completedStates":[]}
+   ```
 
 3. **Verify the Integrity Chain**:
    Every state transition and gate decision is logged into an append-only SQLite observation table chained by SHA-256 hashes in `$AGENTOPS_HOME/agentops.db` (or `~/.agentops`):

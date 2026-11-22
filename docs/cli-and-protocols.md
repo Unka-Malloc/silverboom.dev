@@ -341,8 +341,8 @@ The parser is closed-schema and typed: duplicate keys, unknown fields and oversi
 {
   "upstreamDeadlineSecs": 30,
   "credentialScopes": {
-    "deepseek-key": ["<credentialId>"],
-    "anthropic-key": ["<otherCredentialId>"]
+    "deepseek-key": ["33333333-3333-4333-8333-333333333333"],
+    "anthropic-key": ["11111111-1111-4111-8111-111111111111"]
   },
   "routes": [
     {
