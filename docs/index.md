@@ -107,14 +107,31 @@ Silverboom is organized into **five composable product lines across thirteen rep
   ```
 
 - **Line 3 — Usage Metering, Session Forensics & Messenger Channels (`Apache-2.0` In-Process / Wasm Bundle)**:
-  Two published-version constraints shape this recipe: crates.io publishes `a4mc` only at `0.1` (the `a4mc-telegram`/`a4mc-discord`/`a4mc-slack`/`a4mc-webhook` dialects likewise start at `0.1`), and `metera-sdk 0.2`'s default `host` feature — the wasmi kernel runtime — pins `wasmi =2.0.0`, a version yanked upstream that a fresh lockfile can never select. Disabling default features still resolves the full journal, attribution, dimension and window surface; in-process kernel execution stays out of the recipe until a published SDK repins a fetchable wasmi:
+  Two published-version constraints shape this recipe: crates.io publishes `a4mc` only at `0.1` (the `a4mc-telegram`/`a4mc-discord`/`a4mc-slack`/`a4mc-webhook` dialects likewise start at `0.1`), and `metera-sdk 0.2`'s default `host` feature — the wasmi kernel runtime — pins `wasmi =2.0.0`, a version yanked upstream that a fresh lockfile can never select. The yanked release and upstream tag `v2.0.0` are the identical source, so a `[patch.crates-io]` git pin satisfies the requirement and keeps `host` — the `Kernel` API — in the bundle:
   ```toml
   [dependencies]
   token-usage-detector = "0.3"
   balance-detector = "0.3"
-  metera-sdk = { version = "0.2", default-features = false }
+  metera-sdk = "0.2"
   acop = "0.2"
   a4mc = "0.1"
+
+  # wasmi 2.0.0 is yanked on crates.io; the upstream tag is the
+  # identical source, so the patch satisfies metera-sdk's =2.0.0 pin.
+  [patch.crates-io]
+  wasmi = { git = "https://github.com/wasmi-labs/wasmi", tag = "v2.0.0" }
+  ```
+  The published `metera-sdk` package ships the kernel blob as `wasm/metera.wasm` — copy it into your crate (it also lands at `vendor/metera-sdk/wasm/metera.wasm` under `cargo vendor`), then one invocation runs the kernel in-process:
+  ```rust
+  // Kernel::new parses the module, checks sb_abi_version and binds the
+  // memory/alloc/call/release exports; call() envelopes each request.
+  let mut kernel = metera_sdk::Kernel::new(include_bytes!("metera.wasm"))?;
+  let catalog = kernel.call("describe", serde_json::json!({}))?;
+  // catalog → {"protocol":"metera.kernel.v1","abi":1,"version":"0.1.0",
+  //            "operations":["describe","store.schema","store.plan",
+  //            "store.decode","store.normalize","store.advance",
+  //            "window.project","attribution.aggregate",
+  //            "dimensions.aggregate"]}
   ```
 
 - **Lines 4 & 5 — Multi-Agent Strategy, Process Gates & Service Gateways (`AGPL-3.0` Runtime / Sidecar Boundary)**:
@@ -226,17 +243,20 @@ cargo test --test handoff_flow
 # `fairliny serve` reads FAIRLINY_CONFIG at startup, so a config written
 # afterwards would leave the child running an empty route set.
 # The matching revision is the upstream nightly head at commit
-# 9cc1d90dd94202c2a3e1cfc67df7c4ac1c26e108 — its committed Cargo.lock
-# resolves credential-lease 0.3.0 and already pins the wasmi 2.0.0 the
-# metering path requires; wasmi 2.0.0 is yanked upstream, so a fresh
-# resolution cannot select it, but a locked build reuses the pinned
-# entry and compiles clean.
-cd ../Fairliny-Gateway && git checkout 9cc1d90dd94202c2a3e1cfc67df7c4ac1c26e108 && cargo build --release --locked
+# 207a9a5f503c028b17caab6c2f68e1cd2113cd36 — its scoped-lease resolver
+# enforces the credentialId authorizations below (a scope the handoff
+# cannot satisfy fails closed), and its committed Cargo.lock resolves
+# credential-lease 0.3.0 while pinning the wasmi 2.0.0 the metering
+# path requires; wasmi 2.0.0 is yanked upstream, so a fresh resolution
+# cannot select it, but a locked build reuses the pinned entry and
+# compiles clean.
+cd ../Fairliny-Gateway && git checkout 207a9a5f503c028b17caab6c2f68e1cd2113cd36 && cargo build --release --locked
 cat << 'EOF' > routes.json
 {
   "upstreamDeadlineSecs": 30,
   "credentialScopes": {
-    "anthropic-key": ["11111111-1111-4111-8111-111111111111"]
+    "anthropic-key": ["11111111-1111-4111-8111-111111111111"],
+    "deepseek-key": ["33333333-3333-4333-8333-333333333333"]
   },
   "routes": [
     {
@@ -246,6 +266,14 @@ cat << 'EOF' > routes.json
       "protocol": "anthropic-messages",
       "auth": "api-key",
       "credentialScope": "anthropic-key"
+    },
+    {
+      "model": "deepseek-chat",
+      "provider": "deepseek",
+      "upstreamModel": "deepseek-chat",
+      "protocol": "openai-chat-completions",
+      "auth": "api-key",
+      "credentialScope": "deepseek-key"
     }
   ]
 }
@@ -486,14 +514,16 @@ let mut gateway_in = child.stdin.take().expect("the piped stdin");
 let mut gateway_out = BufReader::new(child.stdout.take().expect("the piped stdout"));
 let mut reply = String::new();
 
-// chat.complete — one request line on stdin, its reply line on stdout:
-writeln!(gateway_in, r#"{"id":1,"method":"chat.complete","params":{"dialect":"anthropic-messages","body":{"model":"claude-sonnet-5-5","max_tokens":256,"messages":[{"role":"user","content":"ping"}]},"agent":"claude-code"}}"#)?;
+// chat.complete — one request line on stdin, its reply line on stdout.
+// The raw JSON goes as a "{}" argument: a literal `{` inside the format
+// string itself would be parsed as a format placeholder and not compile.
+writeln!(gateway_in, "{}", r#"{"id":1,"method":"chat.complete","params":{"dialect":"anthropic-messages","body":{"model":"claude-sonnet-5-5","max_tokens":256,"messages":[{"role":"user","content":"ping"}]},"agent":"claude-code"}}"#)?;
 gateway_in.flush()?;
 gateway_out.read_line(&mut reply)?;
 ```
-*Reply*: `{"id":1,"result":{"body":{...},"losses":[]}}` (or `{"id":1,"error":"credential_lease_unavailable"}` when no lease was handed over). Metrics are collected locally and returned as Prometheus/OpenMetrics text by the `metrics.exposition` method — the reply carries it under `result.exposition` beside the OpenMetrics `contentType`; the host owns any HTTP listener that mounts it; `fairliny` opens no socket. A second write and read on the same pipes:
+*Reply*: `{"id":1,"result":{"body":{...},"losses":[]}}` (or `{"id":1,"error":"adapter: credentials: credential_lease_unavailable"}` when no lease was handed over). Metrics are collected locally and returned as Prometheus/OpenMetrics text by the `metrics.exposition` method — the reply carries it under `result.exposition` beside the OpenMetrics `contentType`; the host owns any HTTP listener that mounts it; `fairliny` opens no socket. A second write and read on the same pipes:
 ```rust
-writeln!(gateway_in, r#"{"id":2,"method":"metrics.exposition"}"#)?;
+writeln!(gateway_in, "{}", r#"{"id":2,"method":"metrics.exposition"}"#)?;
 gateway_in.flush()?;
 reply.clear();
 gateway_out.read_line(&mut reply)?;
@@ -512,6 +542,15 @@ metera_usage_tokens{kind="input",model="Others",source="source:fairliny.gateway#
 metera_usage_tokens{kind="output",model="Others",source="source:fairliny.gateway#1"} 21
 # EOF
 ```
+
+The second route in `routes.json` demonstrates the scope boundary: `deepseek-key` authorizes only `credentialId` `33333333-…`, which this handoff does not carry, so a request for that route fails closed rather than borrowing the anthropic credential:
+```rust
+writeln!(gateway_in, "{}", r#"{"id":3,"method":"chat.complete","params":{"dialect":"openai-chat-completions","body":{"model":"deepseek-chat","max_tokens":64,"messages":[{"role":"user","content":"ping"}]},"agent":"claude-code"}}"#)?;
+gateway_in.flush()?;
+reply.clear();
+gateway_out.read_line(&mut reply)?;
+```
+*Reply*: `{"id":3,"error":"adapter: credentials: credential_lease_unavailable"}` — the `deepseek-key` slot holds no credential the handoff minted, so the route refuses until custody adds that `credentialId` to the handoff.
 
 ---
 

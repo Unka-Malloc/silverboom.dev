@@ -184,7 +184,7 @@ Furthermore, autonomous loops without centralized accounting can burn thousands 
      ]
    }
    ```
-2. The `fairliny` sidecar launches with Metera accounting enabled through the custody spawn in step 1 below — `FAIRLINY_CONFIG` and `FAIRLINY_STATE_ROOT` are passed to the child as environment values (metering is on by default; `FAIRLINY_STATE_ROOT` must resolve to an absolute base or the process refuses to start, and `--no-meter` is the only way to serve unmetered). Build the sidecar binary from the matching Fairliny-Gateway revision — the upstream `nightly` head at commit `9cc1d90dd94202c2a3e1cfc67df7c4ac1c26e108`, whose committed lockfile resolves `credential-lease 0.3.0` and already pins the `wasmi 2.0.0` the metering path transitively requires — with `cargo build --release --locked`: wasmi 2.0.0 is yanked upstream, so a fresh resolution cannot select it while a locked build reuses the pinned entry. The same yank is why the host snippet below declares no `fairliny-gateway` dependency and carries the two small contract types itself.
+2. The `fairliny` sidecar launches with Metera accounting enabled through the custody spawn in step 1 below — `FAIRLINY_CONFIG` and `FAIRLINY_STATE_ROOT` are passed to the child as environment values (metering is on by default; `FAIRLINY_STATE_ROOT` must resolve to an absolute base or the process refuses to start, and `--no-meter` is the only way to serve unmetered). Build the sidecar binary from the matching Fairliny-Gateway revision — the upstream `nightly` head at commit `207a9a5f503c028b17caab6c2f68e1cd2113cd36`, whose scoped-lease resolver enforces the `credentialScopes` authorizations above and whose committed lockfile resolves `credential-lease 0.3.0` while pinning the `wasmi 2.0.0` the metering path transitively requires — with `cargo build --release --locked`: wasmi 2.0.0 is yanked upstream, so a fresh resolution cannot select it while a locked build reuses the pinned entry. The same yank is why the host snippet below declares no `fairliny-gateway` dependency and carries the two small contract types itself.
 
 ### Step-by-Step Commands & Verification
 
@@ -418,7 +418,7 @@ Furthermore, autonomous loops without centralized accounting can burn thousands 
            .spawn()?
    };
    ```
-   The sidecar rebuilds its own process-bound lease from the document and the `anthropic-key` scope resolves — the `fast-code` route stays refused because its `deepseek-key` scope carries `credentialId`s the handoff does not hold, which is exactly the isolation the lease is for. `credentialScopes` keeps both entries authorized; add the DeepSeek credential to the handoff only when that route should serve.
+   The sidecar rebuilds its own process-bound lease from the document and the `anthropic-key` scope resolves — the `fast-code` route stays refused because its `deepseek-key` scope authorizes `credentialId`s the handoff does not carry, so a request for it fails `adapter: credentials: credential_lease_unavailable`; that closed failure is exactly the isolation the lease is for. `credentialScopes` keeps both entries authorized; add the DeepSeek credential to the handoff only when that route should serve.
 
 2. **Send a Prompt Request to the Sidecar**:
    One JSON request per line on the sidecar's stdin, one matching reply per stdout line — the host drives the exchange over the handles the spawn piped; chat params are `{dialect, body, agent?}` and the body's `model` names the outward route. The `reasoning` route is Anthropic-backed, so the call uses the `anthropic-messages` dialect — the leased `anthropic-key` credential is what this forward resolves:
@@ -429,7 +429,10 @@ Furthermore, autonomous loops without centralized accounting can burn thousands 
    let mut gateway_out = BufReader::new(child.stdout.take().expect("the piped stdout"));
    let mut reply = String::new();
 
-   writeln!(gateway_in, r#"{"id":1,"method":"chat.complete","params":{"dialect":"anthropic-messages","body":{"model":"reasoning","max_tokens":256,"messages":[{"role":"user","content":"Summarize the retry policy."}]},"agent":"claude-code"}}"#)?;
+   // The raw JSON goes as a "{}" argument — a literal `{` inside the
+   // format string itself would be parsed as a placeholder and not
+   // compile.
+   writeln!(gateway_in, "{}", r#"{"id":1,"method":"chat.complete","params":{"dialect":"anthropic-messages","body":{"model":"reasoning","max_tokens":256,"messages":[{"role":"user","content":"Summarize the retry policy."}]},"agent":"claude-code"}}"#)?;
    gateway_in.flush()?;
    gateway_out.read_line(&mut reply)?;
    ```
@@ -438,7 +441,7 @@ Furthermore, autonomous loops without centralized accounting can burn thousands 
 3. **Inspect Prometheus Accounting Metrics**:
    `metrics.exposition` returns the Prometheus/OpenMetrics text buffer over the same stdio channel — the host mounts it at its own `/metrics` route if it wants a scrape endpoint (Fairliny owns no socket). A second write and read on the same pipes:
    ```rust
-   writeln!(gateway_in, r#"{"id":2,"method":"metrics.exposition"}"#)?;
+   writeln!(gateway_in, "{}", r#"{"id":2,"method":"metrics.exposition"}"#)?;
    gateway_in.flush()?;
    reply.clear();
    gateway_out.read_line(&mut reply)?;
@@ -720,7 +723,7 @@ Each registration's `env` sets a distinct `FLR_STUB_MARKER`, so the stub's echo 
    ```
    In Claude Code, register the connector as a stdio MCP server — either with `claude mcp add` (which writes the project-scoped `.mcp.json` for you):
    ```sh
-   claude mcp add --transport stdio silverboom-hub -- flr connector --caller claude-code
+   claude mcp add --transport stdio --scope project silverboom-hub -- flr connector --caller claude-code
    ```
    or by writing `.mcp.json` in the project root directly:
    ```json
@@ -949,12 +952,17 @@ Autonomous agents running lengthy test suites or overnight refactorings need hum
        stdin: ChildStdin,
        stdout: BufReader<ChildStdout>,
        next_id: u64,
+       dead: bool,
    }
 
    impl VaRelay {
        fn spawn() -> anyhow::Result<Self> {
            let mut child = Command::new("va")
                .arg("serve")
+               // The bot credential stays with the custody port — the
+               // inherited environment must not carry it into the agent
+               // tree this child supervises.
+               .env_remove("TELEGRAM_BOT_TOKEN")
                .stdin(Stdio::piped())
                .stdout(Stdio::piped())
                .spawn()?;
@@ -962,10 +970,17 @@ Autonomous agents running lengthy test suites or overnight refactorings need hum
                stdin: child.stdin.take().expect("the piped stdin"),
                stdout: BufReader::new(child.stdout.take().expect("the piped stdout")),
                next_id: 0,
+               dead: false,
            })
        }
 
        fn call(&mut self, method: &str, params: Value) -> Result<Value, ChannelError> {
+           if self.dead {
+               return Err(ChannelError::new(
+                   "chatops_lane_eof",
+                   "va serve closed the lane; respawn it before retrying",
+               ));
+           }
            self.next_id += 1;
            let id = self.next_id;
            let frame = json!({
@@ -978,9 +993,21 @@ Autonomous agents running lengthy test suites or overnight refactorings need hum
            // the line answering this request's own id arrives:
            loop {
                let mut line = String::new();
-               self.stdout
+               let read = self
+                   .stdout
                    .read_line(&mut line)
                    .map_err(|error| ChannelError::new("chatops_lane_read_failed", error.to_string()))?;
+               if read == 0 {
+                   // EOF — `va serve` exited. read_line can never make
+                   // progress past this, so retrying would spin while
+                   // holding the lane mutex; mark the relay dead so
+                   // every later lane call fails cleanly instead.
+                   self.dead = true;
+                   return Err(ChannelError::new(
+                       "chatops_lane_eof",
+                       "va serve closed the lane; respawn it before retrying",
+                   ));
+               }
                if line.trim().is_empty() {
                    continue;
                }
@@ -998,8 +1025,11 @@ Autonomous agents running lengthy test suites or overnight refactorings need hum
    }
 
    // The four lane answers are plain function pointers, so the relay
-   // lives in process state the host fills at startup:
+   // lives in process state the host fills at startup — beside the
+   // registry of sessions this host has opened, which is what /session
+   // lists:
    static VA_LANE: Mutex<Option<VaRelay>> = Mutex::new(None);
+   static CHATOPS_SESSIONS: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
    fn lane_call(method: &str, params: Value) -> Result<Value, ChannelError> {
        let mut guard = VA_LANE.lock().map_err(|_| {
@@ -1009,6 +1039,24 @@ Autonomous agents running lengthy test suites or overnight refactorings need hum
            ChannelError::new("chatops_lane_uninstalled", "va serve is not running")
        })?;
        relay.call(method, params)
+   }
+
+   fn register_session(id: &str) {
+       if let Ok(mut sessions) = CHATOPS_SESSIONS.lock() {
+           if !sessions.iter().any(|known| known == id) {
+               sessions.push(id.to_owned());
+           }
+       }
+   }
+
+   fn session_known(id: &str) -> Result<bool, ChannelError> {
+       Ok(CHATOPS_SESSIONS
+           .lock()
+           .map_err(|_| {
+               ChannelError::new("chatops_sessions_lock_failed", "session registry poisoned")
+           })?
+           .iter()
+           .any(|known| known == id))
    }
 
    fn scan_targets() -> Result<Value, ChannelError> {
@@ -1027,8 +1075,18 @@ Autonomous agents running lengthy test suites or overnight refactorings need hum
    }
 
    fn conversation_list(_: &Value) -> Result<Value, ChannelError> {
-       // Chat-ops sessions open on demand per chat; none to list.
-       Ok(json!({"sessions": []}))
+       // /session lists the sessions this host has opened — the lane
+       // holds no other conversation store, so the registry above is
+       // the honest answer:
+       let sessions = CHATOPS_SESSIONS
+           .lock()
+           .map_err(|_| {
+               ChannelError::new("chatops_sessions_lock_failed", "session registry poisoned")
+           })?
+           .iter()
+           .map(|id| json!({"sessionId": id, "title": format!("mobile-ops session {id}")}))
+           .collect::<Vec<_>>();
+       Ok(json!({"sessions": sessions}))
    }
 
    fn open_or_resume(params: &Value) -> Result<Value, ChannelError> {
@@ -1038,6 +1096,21 @@ Autonomous agents running lengthy test suites or overnight refactorings need hum
                "chatops_agent_unknown",
                "the chat-ops lane serves only the mobile-ops binding",
            ));
+       }
+       // /session <id|index> names a session this host already opened —
+       // resume binds it and the next prompt continues it; an id the
+       // registry does not know is refused rather than silently opened.
+       if let Some(requested) = params.get("sessionId").and_then(Value::as_str) {
+           if !requested.is_empty() {
+               return if session_known(requested)? {
+                   Ok(json!({"sessionId": requested}))
+               } else {
+                   Err(ChannelError::new(
+                       "chatops_session_unknown",
+                       "session id was not opened by this host",
+                   ))
+               };
+           }
        }
        let result = lane_call("session/open", json!({
            "binding": "mobile-ops",
@@ -1050,22 +1123,37 @@ Autonomous agents running lengthy test suites or overnight refactorings need hum
            .ok_or_else(|| {
                ChannelError::new("chatops_open_failed", "session/open returned no sessionId")
            })?;
+       register_session(session_id);
        Ok(json!({"sessionId": session_id}))
    }
 
    fn dispatch(operation: &str, params: &Value) -> Result<Value, ChannelError> {
        match operation {
            "send" => {
+               // A chat with no bound session — a fresh /agent bind
+               // clears it — sends no sessionId at all; open one here
+               // so the first message never forwards null, and return
+               // it so the channel binds the chat to what it used.
+               let session_id = match params.get("sessionId").and_then(Value::as_str) {
+                   Some(bound) if !bound.is_empty() => bound.to_owned(),
+                   _ => open_or_resume(&json!({"agent": "mobile-ops"}))?
+                       .get("sessionId")
+                       .and_then(Value::as_str)
+                       .unwrap_or_default()
+                       .to_owned(),
+               };
                let result = lane_call("session/prompt", json!({
-                   "sessionId": params.get("sessionId"),
+                   "sessionId": session_id,
                    "text": params.get("text"),
                }))?;
                Ok(json!({
                    "ok": true,
                    "output": result.get("text").cloned().unwrap_or(Value::Null),
-                   "sessionId": params.get("sessionId").cloned().unwrap_or(Value::Null),
+                   "sessionId": session_id,
                }))
            }
+           // a4mc-telegram 0.1 only ever dispatches "send"; these arms
+           // serve the host's own surfaces (a settings UI's cancel):
            "cancel" | "cleanup" => {
                lane_call("session/cancel", json!({"sessionId": params.get("sessionId")}))?;
                Ok(json!({"ok": true}))
@@ -1111,16 +1199,33 @@ Autonomous agents running lengthy test suites or overnight refactorings need hum
            a4mc_telegram::run_channel_loop(transport, loop_store, config)
        });
 
-       // The approval surface: `refresh` re-reads the document so
-       // pairing codes the loop just committed become visible here —
-       // the operator then approves the exact code the user's /pair
-       // reply displayed (see step 3):
-       approvals.refresh()?;
-       for pending in approvals.pending_pairings() {
-           println!("pairing code {} from chat {}", pending.code, pending.chat_id);
+       // The approval surface, driven here from stdin — one submitted
+       // pairing code per line (the code the user's /pair reply
+       // displayed). `refresh` re-reads the document so codes the
+       // polling loop just committed become visible; the worker keeps
+       // running for as long as this surface stays open — stdin EOF is
+       // the shutdown signal:
+       for line in std::io::stdin().lock().lines() {
+           let submitted_code = line?.trim().to_owned();
+           if submitted_code.is_empty() {
+               continue;
+           }
+           approvals.refresh()?;
+           for pending in approvals.pending_pairings() {
+               println!("pairing code {} from chat {}", pending.code, pending.chat_id);
+           }
+           match approvals.approve(&submitted_code) {
+               Ok(binding) => println!("chat {} paired", binding.chat_id),
+               Err(error) => {
+                   // a4mc_telegram_pairing_not_found — the code is
+                   // unknown or its one-hour TTL ran out; the user
+                   // sends a fresh /pair.
+                   println!("pairing refused: {error}");
+               }
+           }
        }
 
-       // ... on shutdown:
+       // The approval surface exited — signal the worker and finish:
        stop.store(true, Ordering::SeqCst);
        worker.join().expect("the polling thread finishes")?;
        Ok(())
@@ -1130,35 +1235,20 @@ Autonomous agents running lengthy test suites or overnight refactorings need hum
    ```sh
    # In the host crate's manifest: a4mc = "0.1", a4mc-telegram = "0.1",
    # serde_json = "1", anyhow = "1" — then:
-   export TELEGRAM_BOT_TOKEN=<the bot token custody resolves>
+   export TELEGRAM_BOT_TOKEN="<the bot token custody resolves>"
    cargo run --release --bin chatops-runner
+   # the runner stays up polling; paste each pairing code at its stdin,
+   # one per line — closing that input (Ctrl-D) shuts the host down.
    ```
 
 3. **Interact from Your Mobile Phone**:
-   - Request pairing first — `/whoami` (or `/id`) prints your user id, and `/start` or `/pair` issues a pairing code (each code carries a one-hour TTL). **Issuing a code does not pair the chat**: the code waits in `BindingStore::pending_pairings()` until the host approves it on its own surface (the host application's channel settings), which commits the `ChatBinding`. The approval surface uses the *second* store handle from step 2 — the polling loop consumed the handle it was handed — and refreshes it first so codes the loop just committed become visible:
-     ```rust
-     // Host side: refresh the approval handle so the loop's commits are
-     // visible, list the outstanding codes, then approve the code the
-     // user's /pair reply displayed — *that* code, never blindly
-     // pending[0] (which can pair the wrong chat, and indexes past the
-     // end when the list is empty):
-     approvals.refresh()?;
-     let pending = approvals.pending_pairings(); // Vec<PairingRecord> {code, chat_id, user_id, ...} for display
-     match approvals.approve(&submitted_code) {  // the code passed in from the approval UI
-         Ok(binding) => {
-             // ChatBinding { chat_id, user_id, paired: true, ... } committed
-         }
-         Err(error) => {
-             // a4mc_telegram_pairing_not_found — the code is unknown or its
-             // one-hour TTL already ran out: have the user send a fresh /pair.
-             println!("pairing refused: {error}");
-         }
-     }
-     ```
+   - Request pairing first — `/whoami` (or `/id`) prints your user id, and `/start` or `/pair` issues a pairing code (each code carries a one-hour TTL). **Issuing a code does not pair the chat**: the code waits in `BindingStore::pending_pairings()` until the host approves it on its own surface (the host application's channel settings), which commits the `ChatBinding`. The approval surface uses the *second* store handle from step 2 — the polling loop consumed the handle it was handed. In this runner that surface is the stdin loop shown in step 2: the operator types the exact code the chat's `/pair` reply displayed — *that* code, never blindly `pending[0]` (which can pair the wrong chat, and indexes past the end when the list is empty) — and each submitted line runs `refresh` → `pending_pairings()` → `approve(&submitted_code)`; `Ok` commits the `ChatBinding`, and `a4mc_telegram_pairing_not_found` means the code is unknown or expired, so the user sends a fresh `/pair`. A host with a settings UI wires the same three calls into its own code-entry field.
      Only after approval do `/agent`, `/session` and ordinary messages get admitted; `/unpair` (or `/revoke`) removes the binding.
-   - Bind and steer the lane with the command surface: `/agent mobile-ops` selects the binding the lane serves (the only candidate `scan_targets` admits), `/session <n>` or `/new` opens a session, `/status` reports lane state, `/reset` clears it, `/stop` interrupts the in-flight turn; `/help` and `/commands` list everything.
+   - Bind and steer the lane with the command surface as `a4mc-telegram` 0.1 actually implements it: `/agent mobile-ops` selects the binding the lane serves (the only candidate `scan_targets` admits) and clears the chat's session; `/session` lists the conversations this host has opened (the runner's registry — `/session <id|index>` binds one and the next prompt resumes it); `/new` — or `/reset`, the same action — opens a fresh conversation; a message sent while no session is bound makes the host's `dispatch` open one first, so the first turn after `/agent` just works; `/status` reports pairing, agent and session state; `/stop` answers only a note — the dialect dispatches no interrupt and the lane runs one turn at a time, so the running reply must finish (use `/new` for a fresh conversation); `/help` and `/commands` list the catalog. Aliases: `/agents`, `/sessions`, `/id` (→ `/whoami`), `/revoke` (→ `/unpair`).
    - Any ordinary (non-command) message is admitted and dispatched through the `LanePort` to the bound session — e.g. `Run cargo test on Silverboom and report status` — and milestones stream back to your chat.
 
 ### Troubleshooting
 - **Bot Not Responding**:
   Send `/whoami` to confirm your user id, then `/pair` to mint a pairing code — and confirm the host actually approved it (`approvals.pending_pairings()` still listing the code after a `refresh()` means approval never happened, so the chat stays unadmitted; an expired code needs a fresh `/pair`). `/status` reports the chat's pairing state. Also confirm the host installed both ports: `a4mc::custody::install` for the bot token and `a4mc::lane::install` for dispatch.
+- **Turns fail with `chatops_lane_eof`**:
+  `va serve` exited — the relay marks itself dead on EOF instead of spinning on `read_line`, so every lane call now fails fast. Respawn `va serve` (swap a fresh `VaRelay` into `VA_LANE`) or restart the runner; the bot token itself never reaches the `va` child — the custody port keeps it in the parent.

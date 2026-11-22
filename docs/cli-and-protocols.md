@@ -304,7 +304,7 @@ input_schema_json = '{"type":"object","additionalProperties":false,"properties":
   {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"github_list_repos","arguments":{}}}
   ```
   ```json
-  {"jsonrpc":"2.0","id":2,"result":{"content":[{"type":"text","text":"{...}"}],"structuredContent":{"args":["echo","{\"name\":\"github_list_repos\",\"arguments\":{},\"caller\":{\"providerId\":\"claude-code\"}}"],"request":{"name":"github_list_repos","arguments":{},"caller":{"providerId\":\"claude-code\"}},"marker":"github"},"isError":false}}
+  {"jsonrpc":"2.0","id":2,"result":{"content":[{"type":"text","text":"{...}"}],"structuredContent":{"args":["echo","{\"name\":\"github_list_repos\",\"arguments\":{},\"caller\":{\"providerId\":\"claude-code\"}}"],"request":{"name":"github_list_repos","arguments":{},"caller":{"providerId":"claude-code"}},"marker":"github"},"isError":false}}
   ```
 
 ### 2. `CredentialHandoff` (`Credential-Lease`)
