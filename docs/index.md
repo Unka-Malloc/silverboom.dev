@@ -115,6 +115,7 @@ Silverboom is organized into **five composable product lines across thirteen rep
   metera-sdk = "0.2"
   acop = "0.2"
   a4mc = "0.1"
+  serde_json = "1"
 
   # wasmi 2.0.0 is yanked on crates.io; the upstream tag is the
   # identical source, so the patch satisfies metera-sdk's =2.0.0 pin.

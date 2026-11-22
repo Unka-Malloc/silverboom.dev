@@ -1027,7 +1027,9 @@ Autonomous agents running lengthy test suites or overnight refactorings need hum
    // The four lane answers are plain function pointers, so the relay
    // lives in process state the host fills at startup — beside the
    // registry of sessions this host has opened, which is what /session
-   // lists:
+   // lists. The registry is global because the 0.1 lane callbacks carry
+   // no chat identity — sound only because the approval surface below
+   // refuses to pair a second chat:
    static VA_LANE: Mutex<Option<VaRelay>> = Mutex::new(None);
    static CHATOPS_SESSIONS: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
@@ -1038,7 +1040,14 @@ Autonomous agents running lengthy test suites or overnight refactorings need hum
        let relay = guard.as_mut().ok_or_else(|| {
            ChannelError::new("chatops_lane_uninstalled", "va serve is not running")
        })?;
-       relay.call(method, params)
+       relay.call(method, params).map_err(|error| {
+           // a4mc-telegram 0.1 collapses a failed "send" dispatch into
+           // a4mc_telegram_send_failed for the chat, so the specific
+           // code (chatops_lane_eof, chatops_lane_refused, ...) reaches
+           // the operator only through the host's own log:
+           eprintln!("lane {method} failed: {error}");
+           error
+       })
    }
 
    fn register_session(id: &str) {
@@ -1202,32 +1211,85 @@ Autonomous agents running lengthy test suites or overnight refactorings need hum
        // The approval surface, driven here from stdin — one submitted
        // pairing code per line (the code the user's /pair reply
        // displayed). `refresh` re-reads the document so codes the
-       // polling loop just committed become visible; the worker keeps
-       // running for as long as this surface stays open — stdin EOF is
-       // the shutdown signal:
-       for line in std::io::stdin().lock().lines() {
-           let submitted_code = line?.trim().to_owned();
+       // polling loop just committed become visible. stdin arrives
+       // over a channel so this loop also notices the polling worker
+       // dying between keystrokes instead of blocking on input
+       // forever; every exit — a dead worker, stdin EOF, an input or
+       // store error — runs the same stop + join below, so a polling
+       // or authentication failure propagates as the runner's exit
+       // error rather than hiding behind a waiting approval surface:
+       let (input_tx, input_rx) =
+           std::sync::mpsc::channel::<std::io::Result<String>>();
+       std::thread::spawn(move || {
+           for line in std::io::stdin().lock().lines() {
+               if input_tx.send(line).is_err() {
+                   return;
+               }
+           }
+       });
+       let worker_result = loop {
+           if worker.is_finished() {
+               break worker.join();
+           }
+           let line = match input_rx.recv_timeout(std::time::Duration::from_millis(250)) {
+               Ok(line) => line,
+               Err(std::sync::mpsc::RecvTimeoutError::Timeout) => continue,
+               Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+                   // stdin EOF — the normal shutdown signal.
+                   stop.store(true, Ordering::SeqCst);
+                   break worker.join();
+               }
+           };
+           let submitted_code = match line {
+               Ok(line) => line.trim().to_owned(),
+               Err(error) => {
+                   eprintln!("approval input failed: {error}");
+                   stop.store(true, Ordering::SeqCst);
+                   break worker.join();
+               }
+           };
            if submitted_code.is_empty() {
                continue;
            }
-           approvals.refresh()?;
-           for pending in approvals.pending_pairings() {
-               println!("pairing code {} from chat {}", pending.code, pending.chat_id);
-           }
-           match approvals.approve(&submitted_code) {
-               Ok(binding) => println!("chat {} paired", binding.chat_id),
-               Err(error) => {
-                   // a4mc_telegram_pairing_not_found — the code is
-                   // unknown or its one-hour TTL ran out; the user
-                   // sends a fresh /pair.
-                   println!("pairing refused: {error}");
+           let outcome: anyhow::Result<()> = (|| {
+               approvals.refresh()?;
+               // This runner serves exactly one paired chat: the lane
+               // callbacks carry no chat identity, so the session
+               // registry above cannot be scoped per chat — a second
+               // paired chat would list and resume the first's
+               // sessions. Refusing codes while any chat is paired is
+               // the enforceable boundary; /unpair empties
+               // paired_chats() and reopens admission.
+               if !approvals.paired_chats().is_empty() {
+                   println!("pairing refused: one chat is already paired — /unpair it first");
+                   return Ok(());
                }
+               for pending in approvals.pending_pairings() {
+                   println!("pairing code {} from chat {}", pending.code, pending.chat_id);
+               }
+               match approvals.approve(&submitted_code) {
+                   Ok(binding) => println!("chat {} paired", binding.chat_id),
+                   Err(error) => {
+                       // a4mc_telegram_pairing_not_found — the code is
+                       // unknown or its one-hour TTL ran out; the user
+                       // sends a fresh /pair.
+                       println!("pairing refused: {error}");
+                   }
+               }
+               Ok(())
+           })();
+           if let Err(error) = outcome {
+               eprintln!("approval surface failed: {error}");
+               stop.store(true, Ordering::SeqCst);
+               break worker.join();
            }
-       }
+       };
 
-       // The approval surface exited — signal the worker and finish:
-       stop.store(true, Ordering::SeqCst);
-       worker.join().expect("the polling thread finishes")?;
+       // The approval surface exited — the worker either already
+       // finished (join replays its stored verdict) or stop just
+       // flipped it; either way the channel loop's own error reaches
+       // the exit status:
+       worker_result.expect("the polling thread finishes")?;
        Ok(())
    }
    ```
@@ -1242,7 +1304,7 @@ Autonomous agents running lengthy test suites or overnight refactorings need hum
    ```
 
 3. **Interact from Your Mobile Phone**:
-   - Request pairing first — `/whoami` (or `/id`) prints your user id, and `/start` or `/pair` issues a pairing code (each code carries a one-hour TTL). **Issuing a code does not pair the chat**: the code waits in `BindingStore::pending_pairings()` until the host approves it on its own surface (the host application's channel settings), which commits the `ChatBinding`. The approval surface uses the *second* store handle from step 2 — the polling loop consumed the handle it was handed. In this runner that surface is the stdin loop shown in step 2: the operator types the exact code the chat's `/pair` reply displayed — *that* code, never blindly `pending[0]` (which can pair the wrong chat, and indexes past the end when the list is empty) — and each submitted line runs `refresh` → `pending_pairings()` → `approve(&submitted_code)`; `Ok` commits the `ChatBinding`, and `a4mc_telegram_pairing_not_found` means the code is unknown or expired, so the user sends a fresh `/pair`. A host with a settings UI wires the same three calls into its own code-entry field.
+   - Request pairing first — `/whoami` (or `/id`) prints your user id, and `/start` or `/pair` issues a pairing code (each code carries a one-hour TTL). **Issuing a code does not pair the chat**: the code waits in `BindingStore::pending_pairings()` until the host approves it on its own surface (the host application's channel settings), which commits the `ChatBinding`. The approval surface uses the *second* store handle from step 2 — the polling loop consumed the handle it was handed. In this runner that surface is the stdin loop shown in step 2: the operator types the exact code the chat's `/pair` reply displayed — *that* code, never blindly `pending[0]` (which can pair the wrong chat, and indexes past the end when the list is empty) — and each submitted line runs `refresh` → a `paired_chats()` admission gate → `pending_pairings()` → `approve(&submitted_code)`; `Ok` commits the `ChatBinding`, and `a4mc_telegram_pairing_not_found` means the code is unknown or expired, so the user sends a fresh `/pair`. The gate exists because the `a4mc-telegram` 0.1 lane callbacks carry no chat identity, so a host-side session registry cannot be scoped per chat — this runner approves exactly one chat and refuses further codes while `paired_chats()` is non-empty (`/unpair` empties it and reopens admission), which keeps `/session` listing and session resume bound to the only chat that can reach them. A host with a settings UI wires the same calls into its own code-entry field.
      Only after approval do `/agent`, `/session` and ordinary messages get admitted; `/unpair` (or `/revoke`) removes the binding.
    - Bind and steer the lane with the command surface as `a4mc-telegram` 0.1 actually implements it: `/agent mobile-ops` selects the binding the lane serves (the only candidate `scan_targets` admits) and clears the chat's session; `/session` lists the conversations this host has opened (the runner's registry — `/session <id|index>` binds one and the next prompt resumes it); `/new` — or `/reset`, the same action — opens a fresh conversation; a message sent while no session is bound makes the host's `dispatch` open one first, so the first turn after `/agent` just works; `/status` reports pairing, agent and session state; `/stop` answers only a note — the dialect dispatches no interrupt and the lane runs one turn at a time, so the running reply must finish (use `/new` for a fresh conversation); `/help` and `/commands` list the catalog. Aliases: `/agents`, `/sessions`, `/id` (→ `/whoami`), `/revoke` (→ `/unpair`).
    - Any ordinary (non-command) message is admitted and dispatched through the `LanePort` to the bound session — e.g. `Run cargo test on Silverboom and report status` — and milestones stream back to your chat.
@@ -1250,5 +1312,5 @@ Autonomous agents running lengthy test suites or overnight refactorings need hum
 ### Troubleshooting
 - **Bot Not Responding**:
   Send `/whoami` to confirm your user id, then `/pair` to mint a pairing code — and confirm the host actually approved it (`approvals.pending_pairings()` still listing the code after a `refresh()` means approval never happened, so the chat stays unadmitted; an expired code needs a fresh `/pair`). `/status` reports the chat's pairing state. Also confirm the host installed both ports: `a4mc::custody::install` for the bot token and `a4mc::lane::install` for dispatch.
-- **Turns fail with `chatops_lane_eof`**:
-  `va serve` exited — the relay marks itself dead on EOF instead of spinning on `read_line`, so every lane call now fails fast. Respawn `va serve` (swap a fresh `VaRelay` into `VA_LANE`) or restart the runner; the bot token itself never reaches the `va` child — the custody port keeps it in the parent.
+- **Turns fail with `a4mc_telegram_send_failed` in the chat**:
+  The 0.1 bridge reports any failed `send` dispatch to the chat as `a4mc_telegram_send_failed`, so the specific code reaches the operator only on the host's own stderr — `lane_call` logs `lane send failed: <code>: <message>` there. `chatops_lane_eof` in that log means `va serve` exited — the relay marks itself dead on EOF instead of spinning on `read_line`, so every lane call now fails fast. Respawn `va serve` (swap a fresh `VaRelay` into `VA_LANE`) or restart the runner; the bot token itself never reaches the `va` child — the custody port keeps it in the parent.
