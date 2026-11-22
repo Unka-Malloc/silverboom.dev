@@ -218,7 +218,7 @@ The connector speaks ordinary MCP stdio JSON-RPC to its caller. After `initializ
 An ordinary MCP stdio server cannot be registered as a backend directly — front it with a host-supplied adapter process that speaks the declared framed protocol (`{"protocol","id","workflowId","method":"execute","args":[invoke argv with {request} substituted]}` per stdin line, one matching reply per stdout line).
 
 ### Step 4: Issue an Ephemeral Credential Lease into the Gateway
-Protect upstream LLM keys with time-bounded, revocable leases instead of leaking raw API keys into environment variables. The custody owner mints a `CredentialHandoff` document through the `credential-lease` API and hands it to the gateway over a process-local channel — an inherited read-only file descriptor named by `FAIRLINY_HANDOFF_FD` — never a file, argument or environment value:
+Protect upstream LLM keys with time-bounded, revocable leases instead of leaking raw API keys into environment variables. The custody owner mints a fresh, process-bound lease through the `credential-lease` API and hands its `CredentialHandoff` projection to the gateway over a process-local channel — an inherited read-only file descriptor named by `FAIRLINY_HANDOFF_FD` — never a file, argument or environment value. A handoff document is always *minted* by custody at spawn time: its expiry and monotonic deadline are stamped then, so it can authenticate — a document copied with fixed timestamps and placeholder bytes is expired or invalid on arrival:
 
 ```sh
 cd ../Credential-Lease && cargo build --release
@@ -226,8 +226,70 @@ cd ../Credential-Lease && cargo build --release
 cargo test --test handoff_flow
 ```
 
+```rust
+// In the custody-owning host — mint the lease, project the handoff, spawn:
+use credential_lease::egress::{EgressScope, HeaderTemplate};
+use credential_lease::lease::CredentialLease;
+use credential_lease::{LeasedCredential, SecretBytes};
+use std::collections::BTreeMap;
+use std::io::Write;
+use std::os::fd::IntoRawFd;
+use std::os::unix::process::CommandExt;
+use std::process::{Command, Stdio};
+use std::time::Duration;
+
+// ProviderCredential is the kind family fairliny consumes (ApiKey | Bearer,
+// schema "fairliny.provider-credentials.handoff.v1").
+let mut credentials = BTreeMap::new();
+credentials.insert(
+    ProviderCredential::ApiKey,
+    vec![LeasedCredential::new(
+        "11111111-1111-4111-8111-111111111111".to_owned(), // authorized by the "anthropic-key" scope in routes.json
+        keychain.secret("anthropic-main")?,   // SecretBytes read from custody — never a literal
+        None,
+    )?],
+);
+let lease = CredentialLease::new(
+    credentials,
+    Duration::from_secs(1800),                // fresh expiry + monotonic deadline stamped at mint
+    epoch.clone(),                            // custody owner's active epoch
+    epoch_source,                             // reads FAIRLINY_EPOCH_FILE's owner
+    EgressScope::new(
+        vec!["api.anthropic.com".to_owned()],
+        vec![443],
+        vec!["/v1/".to_owned()],
+        vec!["POST".to_owned()],
+        vec![HeaderTemplate::new("x-api-key".to_owned(), "{secret}".to_owned())?],
+        false,
+    )?,
+)?;
+let document = lease.handoff_projection()?.to_json()?;
+// The document crosses on one inherited read-only descriptor — a pipe,
+// never a disk file; descriptor numbers below 3 are refused:
+let (read_end, mut write_end) = std::io::pipe()?;
+write_end.write_all(document.expose_bytes())?;
+drop(write_end);
+let handoff_fd = read_end.into_raw_fd();
+let mut child = unsafe {
+    Command::new("fairliny")
+        .arg("serve")
+        .env("FAIRLINY_CONFIG", routes_path)
+        .env("FAIRLINY_STATE_ROOT", state_root)
+        .env("FAIRLINY_HANDOFF_FD", "3")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .pre_exec(move || {
+            if libc::dup2(handoff_fd, 3) == -1 {
+                return Err(std::io::Error::last_os_error());
+            }
+            Ok(())
+        })
+        .spawn()?
+};
+```
+
 ### Step 5: Route Model Calls with Live Token Metering
-Run `fairliny` model gateway with `metera` usage accounting:
+The `fairliny` model gateway runs `metera` usage accounting beside every forward:
 
 ```sh
 cd ../Fairliny-Gateway && cargo build --release
@@ -253,25 +315,27 @@ cat << 'EOF' > routes.json
   ]
 }
 EOF
-
-# The host passes a valid lease for the configured scope: it mints the
-# handoff document (secret bytes elided below) and launches the sidecar
-# with the document arriving on an inherited read-only descriptor (fd 3):
-FAIRLINY_HANDOFF_FD=3 fairliny serve --config routes.json 3<<'HANDOFF'
-{"schemaVersion":"fairliny.provider-credentials.handoff.v1","leaseDurationSeconds":1800,"leaseExpiresAtEpochSeconds":1895000000,"leaseMonotonicDeadlineSeconds":10450,"epoch":"22222222-2222-4222-8222-222222222222","egress":{"hosts":["api.anthropic.com"],"ports":[443],"pathPrefixes":["/v1/"],"methods":["POST"],"headerTemplates":[{"name":"x-api-key","value":"{secret}"}],"allowRedirects":false},"credentials":[{"kind":"api-key","keys":[{"credentialId":"11111111-1111-4111-8111-111111111111","expiresAtEpochSeconds":null,"secret":[60,115,101,99,114,101,116,62]}]}]}
-HANDOFF
 ```
-The sidecar resolves the `anthropic-key` scope only because the document carries the authorized `credentialId` — a scope the handoff lacks fails closed rather than borrowing another credential. Requests and replies are one JSON object per line on stdio; the body's `model` names the outward route:
+The Step 4 spawn already launches `fairliny serve` against this config with the fresh handoff on descriptor 3. The sidecar resolves the `anthropic-key` scope only because the document carries the authorized `credentialId` — a scope the handoff lacks fails closed rather than borrowing another credential. Requests and replies are one JSON object per line on stdio; the body's `model` names the outward route:
 ```json
-{"id":1,"method":"chat.complete","params":{"dialect":"anthropic-messages","body":{"model":"claude-sonnet-5-5","max_tokens":256,"messages":[{"role":"user","content":"ping"}]}}}
+{"id":1,"method":"chat.complete","params":{"dialect":"anthropic-messages","body":{"model":"claude-sonnet-5-5","max_tokens":256,"messages":[{"role":"user","content":"ping"}]},"agent":"claude-code"}}
 ```
 *Reply*: `{"id":1,"result":{"body":{...},"losses":[]}}` (or `{"id":1,"error":"credential_lease_unavailable"}` when no lease was handed over). Metrics are collected locally and returned as Prometheus/OpenMetrics text by the `metrics.exposition` method — the host owns any HTTP listener that mounts it; `fairliny` opens no socket:
 ```json
 {"id":2,"method":"metrics.exposition"}
 ```
 ```text
-metera_tokens_total{model="claude-sonnet-5-5",provider="anthropic",type="prompt"} 9
-metera_tokens_total{model="claude-sonnet-5-5",provider="anthropic",type="completion"} 21
+# HELP metera_gateway_agent_requests_total Requests the local LLM gateway handled, per day and calling agent.
+# TYPE metera_gateway_agent_requests_total counter
+metera_gateway_agent_requests_total{agent="claude-code",day="2026-11-22"} 1
+# HELP metera_gateway_model_requests_total Requests the local LLM gateway handled, per day and model.
+# TYPE metera_gateway_model_requests_total counter
+metera_gateway_model_requests_total{day="2026-11-22",model="claude-sonnet-5-5"} 1
+# HELP metera_usage_tokens Token totals the usage journal retains, by host-bound source, model and token kind.
+# TYPE metera_usage_tokens gauge
+metera_usage_tokens{kind="input",model="Others",source="source:fairliny.gateway#1"} 9
+metera_usage_tokens{kind="output",model="Others",source="source:fairliny.gateway#1"} 21
+# EOF
 ```
 
 ---

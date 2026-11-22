@@ -293,7 +293,19 @@ input_schema_json = '{"type":"object","additionalProperties":false,"properties":
 ```
 - A `[[service]]` entry needs `name`, `callers` (non-empty allowlist), `backend`, and an ordered `tools` catalog. Every tool takes exactly one schema form — `input_schema` (TOML table) or `input_schema_json` — and schemas must be closed objects. `control` names must reference declared tools. Duplicate tool names across services refuse the whole config at startup.
 - The backend child speaks the bounded newline-framed protocol declared by `protocol`; `{request}` in `invoke` is substituted with the serialized call envelope. Children inherit the real environment plus `env` overrides.
+- `program` is spawned through the inherited environment, so a bare `flr-stub-backend` must resolve on `PATH` when `flr` starts — export the build output directory (`export PATH="$PWD/target/release:$PATH"`) or configure a path (`program = "./target/release/flr-stub-backend"` resolves against `flr`'s working directory; an absolute path works from anywhere).
 - Bearer tokens are not configured here: each admitted caller's token is minted per service generation and published through owner-only discovery; `flr connector --caller <id>` resolves it.
+- Smoke run over the manifest above: with `flr serve --config services.toml` (or `flr service start`) running, attach a connector as the stdio MCP server for an admitted caller and `tools/call` routes to the echo backend — `github_list_repos` comes back with the call envelope inside `structuredContent`, `marker` proving which backend pool answered:
+  ```sh
+  flr connector --caller claude-code
+  ```
+  ```json
+  {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"demo","version":"0.0.0"}}}
+  {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"github_list_repos","arguments":{}}}
+  ```
+  ```json
+  {"jsonrpc":"2.0","id":2,"result":{"content":[{"type":"text","text":"{...}"}],"structuredContent":{"args":["echo","{\"name\":\"github_list_repos\",\"arguments\":{},\"caller\":\"claude-code\"}"],"request":{"name":"github_list_repos","arguments":{},"caller":"claude-code"},"marker":"github"},"isError":false}}
+  ```
 
 ### 2. `CredentialHandoff` (`Credential-Lease`)
 The serialized handoff document (a closed, secret-bearing JSON object bounded by `MAX_HANDOFF_DOC_BYTES` — about 2.1 MB):

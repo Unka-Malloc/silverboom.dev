@@ -66,44 +66,13 @@ When attempting to supervise these agents or integrate them into a central devel
    ```
 
 2. **Open a Supervised Session (stdin)**:
-   Send a `session/open` request specifying an `AgentSpec` and the desired environment policy.
+   Every request is exactly one JSON object on one stdin line — the sidecar is an NDJSON peer, so an `open`, `prompt` or `cancel` request pretty-printed across several lines is not a frame. Send a `session/open` request specifying an `AgentSpec` and the desired environment policy.
    - For **trusted local hosts** (such as desktop clients, IDEs, or local orchestrators), launch `a4aa serve --trust-host-env` and use `inheritAll` so the agent inherits the user's real machine environment (`PATH`, toolchains, and local provider configs).
-   - For **sandboxed or untrusted callers**, use `sanitized` (allowlist `INHERITED_ENV` plus explicit `set` literals). The `a4aa-claude` adapter drives Claude Code over its native stream-json CLI mode — one child process per turn, prompts as `stream-json` user messages on stdin, NDJSON events on stdout (`system/init` carries `session_id`, `result` carries reply text and usage), and `--resume <id>` on resume — its materialized spec is:
+   - For **sandboxed or untrusted callers**, use `sanitized` (allowlist `INHERITED_ENV` plus explicit `set` literals). The `a4aa-claude` adapter drives Claude Code over its native stream-json CLI mode — `session/open` registers the supervised session only; the `claude` child spawns when the first `session/prompt` arrives, one child process per turn, prompts as `stream-json` user messages on stdin, NDJSON events on stdout (`system/init` carries `session_id`, `result` carries reply text and usage), and `--resume <id>` on resume — its materialized spec is:
    ```json
-   {
-     "jsonrpc": "2.0",
-     "id": 1,
-     "method": "session/open",
-     "params": {
-       "spec": {
-         "id": "claude",
-         "lane": "cli",
-         "command": {
-           "program": "claude",
-           "args": [],
-           "cwd": "/path/to/MyProject",
-           "env": {
-             "sanitized": {
-               "inherit": [],
-               "set": {}
-             }
-           }
-         },
-         "args": ["--print", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--model", "{model}", "--effort", "{effort}", "--permission-mode", "{permission}", "--append-system-prompt", "{instructions}"],
-         "promptChannel": "stdin",
-         "resumeArgs": ["--resume", "{sessionId}"],
-         "stdinTemplate": {"type": "user", "message": {"role": "user", "content": [{"type": "text", "text": "{prompt}"}]}},
-         "jsonLines": true,
-         "sessionIdPath": "session_id",
-         "resultSelector": "result",
-         "resultPath": "result",
-         "permissionModes": ["default", "manual", "acceptEdits", "plan", "auto", "dontAsk", "bypassPermissions"]
-       },
-       "cwd": "/path/to/MyProject"
-     }
-   }
+   {"jsonrpc":"2.0","id":1,"method":"session/open","params":{"spec":{"id":"claude","lane":"cli","command":{"program":"claude","args":[],"cwd":"/path/to/MyProject","env":{"sanitized":{"inherit":[],"set":{}}}},"args":["--print","--input-format","stream-json","--output-format","stream-json","--verbose","--include-partial-messages","--model","{model}","--effort","{effort}","--permission-mode","{permission}","--append-system-prompt","{instructions}"],"promptChannel":"stdin","resumeArgs":["--resume","{sessionId}"],"stdinTemplate":{"type":"user","message":{"role":"user","content":[{"type":"text","text":"{prompt}"}]}},"jsonLines":true,"sessionIdPath":"session_id","resultSelector":"result","resultPath":"result","permissionModes":["default","manual","acceptEdits","plan","auto","dontAsk","bypassPermissions"]},"cwd":"/path/to/MyProject"}}
    ```
-   A lane-argument placeholder (`{model}`, `{effort}`, `{permission}`, `{instructions}`) that resolves empty drops the argument together with the flag preceding it, so the spec launches `claude --print --input-format stream-json --output-format stream-json --verbose --include-partial-messages` on a bare open. Agents with a supported ACP entry point (Copilot, Devin, Grok, Hermes, Kilo-Code and Kiro natively; DSH, Factory, OpenClaw and OpenCode declare ACP alternates) use `"lane": "acp"` instead; Claude is not one of them.
+   A lane-argument placeholder (`{model}`, `{effort}`, `{permission}`, `{instructions}`) that resolves empty drops the argument together with the flag preceding it, so the first prompt spawns `claude --print --input-format stream-json --output-format stream-json --verbose --include-partial-messages` on a bare open — the open itself starts no child, which is why the reply's `nativeSessionId` is still empty. Agents with a supported ACP entry point (Copilot, Devin, Grok, Hermes, Kilo-Code and Kiro natively; DSH, Factory, OpenClaw and OpenCode declare ACP alternates) use `"lane": "acp"` instead; Claude is not one of them.
    *Trusted Host Variant (`a4aa serve --trust-host-env`)* — the `command.env` member becomes:
    ```json
    {
@@ -114,50 +83,36 @@ When attempting to supervise these agents or integrate them into a central devel
      }
    }
    ```
-   *Expected Response*:
+   *Expected Response* (reformatted here for readability — the wire reply is one line): the supervised session is registered, but `nativeSessionId` is empty because no `claude` process has run yet — the CLI lane learns the native id from the first turn's `system/init` event:
    ```json
    {
      "jsonrpc": "2.0",
      "id": 1,
      "result": {
        "sessionId": "sess_01JMWK49208X9Q",
-       "nativeSessionId": "claude_9f21a",
+       "nativeSessionId": "",
        "capabilities": {
          "streaming": true,
          "cancellation": true,
          "sessionResume": true,
          "permissionPrompts": true
        },
-       "agentInfo": {"name": "claude"},
+       "agentInfo": null,
        "sessionState": null
      }
    }
    ```
 
 3. **Dispatch a Turn**:
+   The first `session/prompt` spawns the `claude` child for this turn; its reply carries the `nativeSessionId` learned from `system/init`, and `sessionResume` uses it through `resumeArgs`:
    ```json
-   {
-     "jsonrpc": "2.0",
-     "id": 2,
-     "method": "session/prompt",
-     "params": {
-       "sessionId": "sess_01JMWK49208X9Q",
-       "text": "Analyze the compilation errors in src/main.rs"
-     }
-   }
+   {"jsonrpc":"2.0","id":2,"method":"session/prompt","params":{"sessionId":"sess_01JMWK49208X9Q","text":"Analyze the compilation errors in src/main.rs"}}
    ```
 
 4. **Graceful Cancellation**:
    If the agent gets stuck in a loop, issue an id-bearing `session/cancel` request (notification-style cancels without an `id` are ignored with a stderr warning):
    ```json
-   {
-     "jsonrpc": "2.0",
-     "id": 3,
-     "method": "session/cancel",
-     "params": {
-       "sessionId": "sess_01JMWK49208X9Q"
-     }
-   }
+   {"jsonrpc":"2.0","id":3,"method":"session/cancel","params":{"sessionId":"sess_01JMWK49208X9Q"}}
    ```
    `a4aa` sends `SIGINT` to the process group, waits for a grace period, and escalates to `SIGKILL` only if the process fails to terminate, guaranteeing zero leaked background processes.
 
@@ -229,35 +184,86 @@ Furthermore, autonomous loops without centralized accounting can burn thousands 
      ]
    }
    ```
-2. Start the `fairliny` sidecar with Metera accounting enabled:
-   ```sh
-   export FAIRLINY_CONFIG="$HOME/.fairliny/routes.json"
-   export FAIRLINY_STATE_ROOT="$HOME/.fairliny"
-   fairliny serve
-   ```
+2. The `fairliny` sidecar launches with Metera accounting enabled through the custody spawn in step 1 below — `FAIRLINY_CONFIG` and `FAIRLINY_STATE_ROOT` are passed to the child as environment values (metering is on by default; `FAIRLINY_STATE_ROOT` must resolve to an absolute base or the process refuses to start, and `--no-meter` is the only way to serve unmetered).
 
 ### Step-by-Step Commands & Verification
 
 1. **Issue an Ephemeral Credential Lease over the Inherited Descriptor**:
-   Using the `credential-lease` API, the parent host mints a time-limited, process-bound `CredentialHandoff` document and passes it to the sidecar on an inherited read-only descriptor whose number `FAIRLINY_HANDOFF_FD` names (descriptor numbers below 3 are refused). The document's `credentialId`s are exactly what `credentialScopes` authorizes; its `epoch` pins the lease to the custody owner's active epoch, and `FAIRLINY_EPOCH_FILE` is the file the owner rewrites to revoke:
-   ```sh
-   # The custody owner mints the document and hands its read end to the
-   # child as descriptor 3 — a pipe, never a disk file. FAIRLINY_EPOCH_FILE
-   # names the epoch file the owner rotates for instant revocation:
-   echo "22222222-2222-4222-8222-222222222222" > /tmp/agent-epoch.sig
-   FAIRLINY_HANDOFF_FD=3 FAIRLINY_EPOCH_FILE="/tmp/agent-epoch.sig" \
-     fairliny serve 3< <(mint-handoff --epoch 22222222-2222-4222-8222-222222222222)
+   Using the `credential-lease` API, the parent host mints a fresh, process-bound lease and projects it into a `CredentialHandoff` document — secret bytes come straight out of custody (the `credential-lease-keychain` backend), the deadlines are stamped at mint time, and the `epoch` pins the lease to the custody owner's active epoch (`FAIRLINY_EPOCH_FILE` is the file the owner rewrites to revoke). The document's `credentialId`s are exactly what `credentialScopes` authorizes:
+   ```rust
+   // In the custody-owning host — mint the lease and project its handoff:
+   use credential_lease::egress::{EgressScope, HeaderTemplate};
+   use credential_lease::lease::CredentialLease;
+   use credential_lease::{LeasedCredential, SecretBytes};
+   use std::collections::BTreeMap;
+   use std::time::Duration;
+
+   // ProviderCredential is the kind family fairliny consumes (ApiKey | Bearer,
+   // schema "fairliny.provider-credentials.handoff.v1").
+   let mut credentials = BTreeMap::new();
+   credentials.insert(
+       ProviderCredential::ApiKey,
+       vec![LeasedCredential::new(
+           "<otherCredentialId>".to_owned(),      // authorized by the "anthropic-key" scope in routes.json
+           keychain.secret("anthropic-main")?,    // SecretBytes read from custody — never a literal in code or config
+           None,                                  // no per-credential expiry beyond the lease itself
+       )?],
+   );
+   let lease = CredentialLease::new(
+       credentials,
+       Duration::from_secs(1800),                 // fresh expiry + monotonic deadline stamped at mint
+       epoch.clone(),                             // the custody owner's active epoch id
+       epoch_source,                              // reads the file the owner rotates to revoke
+       EgressScope::new(
+           vec!["api.anthropic.com".to_owned()],
+           vec![443],
+           vec!["/v1/".to_owned()],
+           vec!["POST".to_owned()],
+           vec![HeaderTemplate::new("x-api-key".to_owned(), "{secret}".to_owned())?],
+           false,                                 // upstream requests never follow redirects
+       )?,
+   )?;
+   let document = lease.handoff_projection()?.to_json()?; // secret-bearing bytes — never a file, arg or env value
    ```
-   where `mint-handoff` stands for the host's custody call emitting the serialized document, whose provider-credential shape is:
-   ```json
-   {"schemaVersion":"fairliny.provider-credentials.handoff.v1","leaseDurationSeconds":1800,"leaseExpiresAtEpochSeconds":1895000000,"leaseMonotonicDeadlineSeconds":10450,"epoch":"22222222-2222-4222-8222-222222222222","egress":{"hosts":["api.anthropic.com"],"ports":[443],"pathPrefixes":["/v1/"],"methods":["POST"],"headerTemplates":[{"name":"x-api-key","value":"{secret}"}],"allowRedirects":false},"credentials":[{"kind":"api-key","keys":[{"credentialId":"<otherCredentialId>","expiresAtEpochSeconds":null,"secret":[60,115,101,99,114,101,116,62]}]}]}
+   The document then crosses to the sidecar on one inherited read-only descriptor whose number `FAIRLINY_HANDOFF_FD` names (descriptor numbers below 3 are refused — a missing or misspelled setup can never fall back to reading stdin):
+   ```rust
+   // The host hands the document's read end to the child as descriptor 3
+   // — a one-way pipe, never a disk file:
+   use std::io::Write;
+   use std::os::fd::IntoRawFd;
+   use std::os::unix::process::CommandExt;
+   use std::process::{Command, Stdio};
+
+   let (read_end, mut write_end) = std::io::pipe()?;
+   write_end.write_all(document.expose_bytes())?;
+   drop(write_end);                              // EOF signals the document's end
+   let handoff_fd = read_end.into_raw_fd();
+   let mut child = unsafe {
+       Command::new("fairliny")
+           .arg("serve")
+           .env("FAIRLINY_CONFIG", routes_path)
+           .env("FAIRLINY_STATE_ROOT", state_root)
+           .env("FAIRLINY_HANDOFF_FD", "3")
+           .env("FAIRLINY_EPOCH_FILE", "/tmp/agent-epoch.sig")
+           .stdin(Stdio::piped())
+           .stdout(Stdio::piped())
+           .pre_exec(move || {
+               // dup2 makes descriptor 3 the inherited read end; it is
+               // already inheritable across the exec, read-only by pipe.
+               if libc::dup2(handoff_fd, 3) == -1 {
+                   return Err(std::io::Error::last_os_error());
+               }
+               Ok(())
+           })
+           .spawn()?
+   };
    ```
-   The sidecar rebuilds its own process-bound lease from the document and the scope resolves — a route whose `credentialScope` the handoff does not carry fails closed at the first forward instead of borrowing another vendor's credential.
+   The sidecar rebuilds its own process-bound lease from the document and the `anthropic-key` scope resolves — the `fast-code` route stays refused because its `deepseek-key` scope carries `credentialId`s the handoff does not hold, which is exactly the isolation the lease is for. `credentialScopes` keeps both entries authorized; add the DeepSeek credential to the handoff only when that route should serve.
 
 2. **Send a Prompt Request to the Sidecar**:
-   Write one JSON request per line on the sidecar's stdin; chat params are `{dialect, body, agent?}` and the body's `model` names the outward route:
+   Write one JSON request per line on the sidecar's stdin; chat params are `{dialect, body, agent?}` and the body's `model` names the outward route. The `reasoning` route is Anthropic-backed, so the call uses the `anthropic-messages` dialect — the egress scope and credential lease cover exactly this forward:
    ```json
-   {"id":1,"method":"chat.complete","params":{"dialect":"openai-chat-completions","body":{"model":"fast-code","messages":[{"role":"user","content":"Generate a rust function to parse semantic versions."}]}}}
+   {"id":1,"method":"chat.complete","params":{"dialect":"anthropic-messages","body":{"model":"reasoning","max_tokens":256,"messages":[{"role":"user","content":"Summarize the retry policy."}]},"agent":"claude-code"}}
    ```
    The reply is `{"id":1,"result":{"body":{...},"losses":[...]}}` (or `{"id":1,"error":"..."}`).
 
@@ -266,10 +272,19 @@ Furthermore, autonomous loops without centralized accounting can burn thousands 
    ```json
    {"id":2,"method":"metrics.exposition"}
    ```
-   *Response body (excerpt)*:
-   ```
-   metera_tokens_total{model="deepseek-chat",provider="deepseek",type="prompt"} 14
-   metera_tokens_total{model="deepseek-chat",provider="deepseek",type="completion"} 89
+   *Response body* — after the completed `reasoning` call, the settled usage and the admission counters for the outward route:
+   ```text
+   # HELP metera_gateway_agent_requests_total Requests the local LLM gateway handled, per day and calling agent.
+   # TYPE metera_gateway_agent_requests_total counter
+   metera_gateway_agent_requests_total{agent="claude-code",day="2026-11-22"} 1
+   # HELP metera_gateway_model_requests_total Requests the local LLM gateway handled, per day and model.
+   # TYPE metera_gateway_model_requests_total counter
+   metera_gateway_model_requests_total{day="2026-11-22",model="reasoning"} 1
+   # HELP metera_usage_tokens Token totals the usage journal retains, by host-bound source, model and token kind.
+   # TYPE metera_usage_tokens gauge
+   metera_usage_tokens{kind="input",model="Others",source="source:fairliny.gateway#1"} 14
+   metera_usage_tokens{kind="output",model="Others",source="source:fairliny.gateway#1"} 89
+   # EOF
    ```
 
 4. **Emergency Instant Revocation**:
@@ -335,29 +350,38 @@ When orchestrating multi-agent collaboration (e.g. Architect $\rightarrow$ Imple
      --projection-schema acativa.strategy-state.v1 \
      --ephemeral-prefix myapp
    ```
-   The host drives transitions — the service executes no effects itself. It `admit`s the workflow definition (freezing plan, bindings and run under an idempotency key), then `claim`s the next `RunCommand` under its own claimant identity:
+   The host drives transitions — the service executes no effects itself. It `admit`s the workflow definition first, freezing plan, bindings and run under an idempotency key (each request is one line on the wire; the admitted workflow's `metadata.id` must carry the `--ephemeral-prefix`):
    ```json
-   {"protocol":"acativa.runtime.v1","id":2,"operation":"claim","payload":{"runId":"<run>","claimant":"worker-1","leaseUntilUnixMs":1895000000000}}
+   {"protocol":"acativa.runtime.v1","id":1,"operation":"admit","payload":{"revisionDigest":"<64-hex revision digest>","semanticsDigest":"<64-hex semantics digest>","workflow":{"schema":"acativa.workflow.v1","metadata":{"id":"myapp-doc-audit","name":"Doc audit","version":"1"},"actorSlots":[{"id":"worker","kind":"actor","label":"Implementer","required":true,"sessionPolicy":"new","entry":true}],"initial":"work","states":[{"id":"work","kind":"actor","label":"work","instruction":"Audit the documentation against the code","binding":"worker"},{"id":"done","kind":"succeed","label":"done"},{"id":"failed","kind":"fail","label":"failed"}],"transitions":[{"id":"work-done","from":"work","to":"done","event":"success"},{"id":"work-failed","from":"work","to":"failed","event":"failure"}]},"bindings":[{"slotId":"worker","ordinal":0,"valueId":"agent:opencode","revision":1}],"input":{"task":"doc_audit"},"idempotencyKey":"doc-audit-2026-11-22","contextId":"doc-audit","runBinding":{"host":"chatops"}}}
    ```
+   The result carries the run the transitions name — `{"snapshot":{"runId":"run_9f2c",...},"created":true}` — and repeating the same admission under the same `idempotencyKey` returns that run with `created:false`. The host then `claim`s the next `RunCommand` under its own claimant identity against the `runId` admission returned:
+   ```json
+   {"protocol":"acativa.runtime.v1","id":2,"operation":"claim","payload":{"runId":"run_9f2c","claimant":"worker-1","leaseUntilUnixMs":1895000000000}}
+   ```
+   The claimed command's `id` and `attemptToken` — e.g. `{"id":"cmd_audit_1","stateId":"work","attempt":1,"attemptToken":"att_7d3e",...}` — are the exact identities the transition events below carry as `command_id` and `attempt_token`; a start or completion naming any other pair is refused.
 
 2. **Apply the Gate Verdict Before the Transition Commits**:
    Before starting the claimed command, the host evaluates the `dispatch` event against the registered gates — the `handoff` gate wants a durable `HandoffIndex` (inline `handoff_index` or a verified `handoff_ref`/`handoff_sha256`) standing behind the dispatch; `aor` exits `0` (Allow), `10` (Warn) or `20` (Refuse):
    ```sh
-   aor check dispatch '{"task":"doc_audit","author":"teamwork_worker","handoff_index":{"conclusions":["api docs match code"],"verified":["cargo test passed"],"files":[{"path":"docs/index.md","status":"modified"}],"decisions":["d-014"],"risks":["flr examples unverified"]}}'
+   aor check dispatch '{"task":"doc_audit","author":"worker-1","handoff_index":{"conclusions":["api docs match code"],"verified":["cargo test passed"],"files":[{"path":"docs/index.md","status":"modified"}],"decisions":["d-014"],"risks":["flr examples unverified"]}}'
    ```
-   Only an `Allow` lets the host commit the transition — it records the start and, after the effect finishes, settles the outcome with a durable receipt:
+   Only an `Allow` (or a `Warn` the host's policy accepts) lets the host send the start transition — carried on the identities `claim` returned:
    ```json
-   {"protocol":"acativa.runtime.v1","id":3,"operation":"event","payload":{"runId":"<run>","claimant":"worker-1","event":{"type":"command-started","command_id":"synthetic-command","attempt_token":"synthetic-token"}}}
-   {"protocol":"acativa.runtime.v1","id":4,"operation":"complete","payload":{"runId":"<run>","claimant":"worker-1","event":{"type":"command-succeeded","command_id":"synthetic-command","attempt_token":"synthetic-token","output":{"summary":"docs audited"}},"receipt":{"exit":"ok"}}}
+   {"protocol":"acativa.runtime.v1","id":3,"operation":"event","payload":{"runId":"run_9f2c","claimant":"worker-1","event":{"type":"command-started","command_id":"cmd_audit_1","attempt_token":"att_7d3e"}}}
    ```
-   When the Implementer claims completion, the host runs the `verify` gate *before* sending the completing transition:
+   The host runs the effect on its own execution boundary. When the Implementer claims completion, the host runs the `verify` gate *before* sending the completing transition — the verdict decides which branch follows:
    ```sh
-   aor check verify '{"task": "doc_audit", "author": "teamwork_worker", "status": "passed"}'
+   aor check verify '{"task": "doc_audit", "author": "worker-1", "status": "passed"}'
    ```
+   On `Allow`, the host settles the outcome with the same command and attempt identities plus a durable receipt:
+   ```json
+   {"protocol":"acativa.runtime.v1","id":4,"operation":"complete","payload":{"runId":"run_9f2c","claimant":"worker-1","event":{"type":"command-succeeded","command_id":"cmd_audit_1","attempt_token":"att_7d3e","output":{"summary":"docs audited"}},"receipt":{"exit":"ok"}}}
    ```
-   verdict: refuse
+   On `Refuse` (exit `20`) the host sends no `complete` — no transition commits, the command stays `running` under its open claim, and `recover` later drains the expired claim back through the run's attempt budget instead of the state machine advancing on an unverified claim. A `snapshot` confirms the step did not move:
+   ```json
+   {"protocol":"acativa.runtime.v1","id":5,"operation":"snapshot","payload":{"runId":"run_9f2c"}}
    ```
-   A Refuse (exit `20`) means the host simply does not send the next `event`/`complete` — no transition commits, the claim stays unstarted, and `recover` later drains the expired claim back through the run's attempt budget instead of the state machine advancing on an unverified claim.
+   The returned `RunSnapshot` shows `work` still among `activeStates`, `completedStates` unchanged, and `sequence` unmoved — reproducible proof that the refusal held.
 
 3. **Verify the Integrity Chain**:
    Every state transition and gate decision is logged into an append-only SQLite observation table chained by SHA-256 hashes in `$AGENTOPS_HOME/agentops.db` (or `~/.agentops`):
@@ -449,7 +473,7 @@ name = "inspect_db"
 description = "Inspect database"
 input_schema_json = '{"type":"object","additionalProperties":false,"properties":{}}'
 ```
-Each registration's `env` sets a distinct `FLR_STUB_MARKER`, so the stub's echo reply proves which backend pool actually answered a routed call. For real work, point `program` at your own framed-protocol adapter (installed on `PATH` or as an absolute path — `presets/subagents.toml` is the reference registration shape).
+Each registration's `env` sets a distinct `FLR_STUB_MARKER`, so the stub's echo reply proves which backend pool actually answered a routed call. `flr` spawns `program` through the inherited environment like any child command, so a bare `flr-stub-backend` must resolve on `PATH` when the service starts — either export the build output directory first (`export PATH="$HOME/DevSpace/Silverboom/Fairliny-Registrar/target/release:$PATH"`) or configure a path directly (`program = "./target/release/flr-stub-backend"` resolves against `flr`'s working directory; an absolute path works from anywhere). For real work, point `program` at your own framed-protocol adapter (`presets/subagents.toml` is the reference registration shape).
 
 ### Step-by-Step Commands & Verification
 
@@ -565,7 +589,20 @@ Developers switch roles constantly: one moment coding a security-critical Rust c
    ```sh
    acop edit --agent claude --session session_01JM --scrub "matching:sk-ant"
    ```
-   The `sk-ant-…` span is replaced with the `[REDACTED]` marker while the surrounding `OPENAI_API_KEY=` text and every other record on the line are preserved. (Contrast: `--redact` rewrites each selected record's *whole* textual payload — use it only when the entire message should be blanked.)
+   ```
+   rewrote line 42
+   backup: ~/.local/state/acop/backups/<name>
+   ```
+   The `sk-ant-…` span is replaced with `<redacted>` — the default marker; pass `--marker "[REDACTED]"` to stamp a different one — while the surrounding `OPENAI_API_KEY=` text and every other record on the line are preserved. (Contrast: `--redact` rewrites each selected record's *whole* textual payload — use it only when the entire message should be blanked.) Read the edited JSONL record back to prove both halves of that promise — the credential is gone and the surrounding text survived:
+   ```sh
+   acop search "sk-ant" --agent claude
+   # (no matches — the credential span no longer exists)
+   acop search "OPENAI_API_KEY" --agent claude
+   ```
+   ```
+   [claude] session_01JM:line 42
+   > user: Here is my key: OPENAI_API_KEY=<redacted>
+   ```
 
 4. **Migrate Conversation from Claude to Cursor**:
    ```sh
@@ -647,9 +684,21 @@ Autonomous agents running lengthy test suites or overnight refactorings need hum
 3. **Interact from Your Mobile Phone**:
    - Request pairing first — `/whoami` (or `/id`) prints your user id, and `/start` or `/pair` issues a pairing code (each code carries a one-hour TTL). **Issuing a code does not pair the chat**: the code waits in `BindingStore::pending_pairings()` until the host approves it on its own surface (the host application's channel settings), which commits the `ChatBinding`:
      ```rust
-     // Host side: list outstanding codes and approve the one the user sent
-     let pending = store.pending_pairings();       // Vec<PairingRecord> {code, chat_id, user_id, ...}
-     store.approve(&pending[0].code)?;             // -> ChatBinding { paired: true, ... }
+     // Host side: the approval surface lists outstanding codes, and the
+     // operator submits the code the user's /pair reply showed — approve
+     // *that* code, never blindly pending[0] (which can pair the wrong
+     // chat, and panics when the list is empty):
+     let pending = store.pending_pairings();       // Vec<PairingRecord> {code, chat_id, user_id, ...} for display
+     match store.approve(submitted_code) {         // the code passed in from the approval UI
+         Ok(binding) => {
+             // ChatBinding { chat_id, user_id, paired: true, ... } committed
+         }
+         Err(error) => {
+             // a4mc_telegram_pairing_not_found — the code is unknown or its
+             // one-hour TTL already ran out: have the user send a fresh /pair.
+             report!("pairing refused: {error}");
+         }
+     }
      ```
      Only after approval do `/agent`, `/session` and ordinary messages get admitted; `/unpair` (or `/revoke`) removes the binding.
    - Bind and steer the lane with the command surface: `/agent <dialect>` selects the backing agent, `/session <n>` or `/new` opens a session, `/status` reports lane state, `/reset` clears it, `/stop` interrupts the in-flight turn; `/help` and `/commands` list everything.
