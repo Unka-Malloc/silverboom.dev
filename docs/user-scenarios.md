@@ -645,7 +645,7 @@ However:
 ```
 
 ### Setup & Configuration
-Create a declarative tool manifest in `services.toml` (the state root is `--home`, `FLR_HOME`, or the platform user-data directory — the config file itself can live anywhere). Each backend child must speak the declared bounded framed protocol — one `{"protocol","id","workflowId","method":"execute","args":[invoke argv with {request} substituted]}` request per stdin line, one matching `{"protocol","id","workflowId","ok","result"}` reply per stdout line. An ordinary MCP stdio server (such as `npx @modelcontextprotocol/server-github`) is not a valid backend on its own — front it with a host-supplied adapter, or, for a smoke run, use `flr-stub-backend`, the compatible echo child the repository builds beside `flr`:
+Create a declarative tool manifest in `services.toml` (the state root is `--home`, `FLR_HOME`, or the platform user-data directory — the config file itself can live anywhere). Each backend child must speak the declared bounded framed protocol — one `{"protocol","id","workflowId","method":"execute","args":[invoke argv with {request} substituted]}` request per stdin line, one matching `{"protocol","id","workflowId","ok","result"}` reply per stdout line. Front ordinary MCP stdio servers (such as `npx @modelcontextprotocol/server-github`) with a host-supplied framed-protocol adapter, or use `flr-stub-backend` (built alongside `flr`) for a quick local smoke run:
 
 ```toml
 [server]
@@ -682,7 +682,7 @@ name = "inspect_db"
 description = "Inspect database"
 input_schema_json = '{"type":"object","additionalProperties":false,"properties":{}}'
 ```
-Each registration's `env` sets a distinct `FLR_STUB_MARKER`, so the stub's echo reply proves which backend pool actually answered a routed call. `flr` spawns `program` through the inherited environment like any child command, so a bare `flr-stub-backend` must resolve on `PATH` when the service starts — either export the build output directory first (`export PATH="$HOME/DevSpace/Silverboom/Fairliny-Registrar/target/release:$PATH"`) or configure a path directly (`program = "./target/release/flr-stub-backend"` resolves against `flr`'s working directory; an absolute path works from anywhere). For real work, point `program` at your own framed-protocol adapter (`presets/subagents.toml` is the reference registration shape).
+Each registration's `env` sets a distinct `FLR_STUB_MARKER`, so the stub's echo reply proves which backend pool actually answered a routed call. `flr` spawns `program` through the inherited environment like any child command, so a bare `flr-stub-backend` must resolve on `PATH` when the service starts — either export the build output directory first (`export PATH="/abs/path/to/Fairliny-Registrar/target/release:$PATH"`) or configure a path directly (`program = "./target/release/flr-stub-backend"` resolves against `flr`'s working directory; an absolute path works from anywhere). For production backends, point `program` at your own framed-protocol adapter (`presets/subagents.toml` shows the reference registration shape).
 
 ### Step-by-Step Commands & Verification
 

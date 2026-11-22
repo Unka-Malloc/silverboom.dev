@@ -1,35 +1,35 @@
 # Silverboom Documentation
 
-This directory contains the official technical documentation suite for **Silverboom** and the engineering notes for the static website `silverboom.dev`.
+Technical documentation for the **Silverboom** agent infrastructure matrix and engineering notes for the `silverboom.dev` portal.
 
 ---
 
-## Official Technical Documentation Suite
+## Documentation Suite
 
-The documentation suite provides user-centric, problem-solving technical guides and references for the 13 infrastructure projects:
+User-facing guides and references covering all 13 infrastructure projects:
 
-- **[Unified Entry Point (`index.md`)](index.md)**: Architectural philosophy ("Two Directions. One Foundation."), target audience personas, 5-minute quickstart guide, and ecosystem navigation map.
-- **[Developer Problem Workflows (`user-scenarios.md`)](user-scenarios.md)**: Six real-world scenario guides (The Fragmentation Trap, Runaway Token/Secret Leak, Brittle Multi-Agent Loop, MCP Tool Sprawl, Persona Custody & Transcript Forensics, Mobile Chat-Ops) with setup steps, commands, and failure recovery.
-- **[Infrastructure Component Matrix (`infrastructure-matrix.md`)](infrastructure-matrix.md)**: Deep technical reference for all 13 member repositories across the Agent, Runtime, and Shared layers, detailing problems solved, integration modes (in-process Rust SDK vs out-of-process sidecars), configuration schemas, and failure behaviors.
-- **[CLI Tools, Protocols & Ports Reference (`cli-and-protocols.md`)](cli-and-protocols.md)**: Exhaustive reference for 10 CLIs, 6 wire protocols and sidecars, extension port interfaces, and environment variables.
+- **[Unified Entry Point (`index.md`)](index.md)**: Architectural model ("Two Directions. One Foundation."), product lines, target audiences, and a 5-minute quickstart.
+- **[Developer Problem Workflows (`user-scenarios.md`)](user-scenarios.md)**: Six end-to-end walkthroughs (the fragmentation trap, token/secret leaks, brittle multi-agent loops, MCP tool sprawl, persona custody & transcript forensics, and mobile chat-ops).
+- **[Infrastructure Component Matrix (`infrastructure-matrix.md`)](infrastructure-matrix.md)**: Technical reference for all 13 repositories across the Agent, Runtime, and Shared layers—covering SDK vs. sidecar modes, schemas, and recovery behavior.
+- **[CLI Tools, Protocols & Ports Reference (`cli-and-protocols.md`)](cli-and-protocols.md)**: Command reference for 10 shipped CLIs, 6 wire/sidecar protocols, extension trait ports, configuration schemas, and environment variables.
 
 ---
 
 ## Website Architecture & Static Assets
 
-The `silverboom.dev` homepage is a single static page. GitHub Pages renders the guides as HTML through Jekyll. A plain static server can preview the homepage, while its documentation links require the rendered site.
+The `silverboom.dev` homepage is a single static page (`index.html`), while GitHub Pages renders the `docs/` markdown guides through Jekyll. Serve the repository root locally to preview the homepage; documentation links resolve in the rendered GitHub Pages site.
 
-- `index.html` — structure and copy: the BOOM! hero, the projects directory grid, the interactive architecture flow map, and documentation navigation links.
-- `site.css` — the dark-metal silver design system.
-- `site.js` — card connectors, interactive filters, search logic, and SVG bus connector drawing.
+- `index.html` — structure, copy, interactive architecture map, and project directory.
+- `site.css` — dark-metal silver design system.
+- `site.js` — card selection, filtering, search, and dynamic SVG bus routing.
 - `assets/fonts/` — self-hosted Albert Sans typography (OFL, provenance in `sources.json`).
 - `favicon.svg` — site mark.
-- `dns/` — reviewed Cloudflare DNS import for `silverboom.dev`.
-- `tests/` — the Playwright suite driving the rendered page.
-- `package.json` / `package-lock.json` — the pinned `@playwright/test` toolchain.
-- `playwright.config.js` — serves the repository root on `127.0.0.1:8973` while the suite runs.
+- `dns/` — reviewed Cloudflare DNS records for `silverboom.dev`.
+- `tests/` — Playwright smoke suite verifying DOM parity and layout.
+- `package.json` / `package-lock.json` — pinned `@playwright/test` dependency.
+- `playwright.config.js` — serves the repository root on `127.0.0.1:8973` during test runs.
 
-Member repository links point at `github.com/Unka-Malloc`.
+Member repository links point to `github.com/Unka-Malloc`.
 
 ---
 

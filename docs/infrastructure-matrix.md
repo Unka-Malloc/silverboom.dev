@@ -2,9 +2,7 @@
 ---
 # Silverboom Infrastructure Component Matrix
 
-A comprehensive technical guide to all thirteen member projects within the **Silverboom Agent Infrastructure Ecosystem**.
-
-This guide is organized according to Silverboom's core architecture: **Agent Layer ("Capabilities Up")**, **Runtime Layer ("Strategy Down")**, and the **Shared Infrastructure Foundation**. Each entry is written from a user problem-solving perspective, detailing operational benefits, integration patterns, configuration schemas, and error behaviors.
+Technical reference for all thirteen repositories in the **Silverboom** ecosystem, grouped by **Agent Layer ("Capabilities Up")**, **Runtime Layer ("Strategy Down")**, and **Shared Infrastructure Foundation**.
 
 ---
 
@@ -12,19 +10,19 @@ This guide is organized according to Silverboom's core architecture: **Agent Lay
 
 | Project Name | Code | Layer | Crates & Packages | Primary Binary / Role | License |
 |---|---|---|---|---|---|
-| [Virtual-Agent](#1-virtual-agent-va) | `VA` | Agent | `virtual-agent` | `va` CLI / Profile custody & session facade | Apache-2.0 |
+| [Virtual-Agent](#1-virtual-agent-va) | `VA` | Agent | `virtual-agent` | `va` CLI / Profile custody & failover session facade | Apache-2.0 |
 | [Agents-With-Profiles](#2-agents-with-profiles-awp) | `AwP` | Agent | `agents-with-profiles` | `awp` CLI & lib / Declarative virtual agent definitions | Apache-2.0 |
-| [Adapter-For-All-Agents](#3-adapter-for-all-agents-a4aa) | `A4AA` | Agent | `a4aa`, 17 dialect crates | `a4aa` CLI / Process supervision sidecar across ACP/PTY | Apache-2.0 |
-| [Hook-Engine](#4-hook-engine-ahe) | `AHE` | Agent | `ahe`, `ahe-dsl`, `ahe-core` | `ahe` CLI / Lifecycle hook DSL & harness planner | Apache-2.0 |
+| [Adapter-For-All-Agents](#3-adapter-for-all-agents-a4aa) | `A4AA` | Agent | `a4aa`, `a4aa-dialects`, `a4aa-dsh`, 17 dialect crates | `a4aa` CLI / Process supervision sidecar across ACP/RPC/CLI/serve | Apache-2.0 |
+| [Hook-Engine](#4-hook-engine-ahe) | `AHE` | Agent | `ahe` | `ahe` CLI / Lifecycle hook DSL & harness planner | Apache-2.0 |
 | [Adapters-for-Messenger-Channels](#5-adapters-for-messenger-channels-a4mc) | `A4MC` | Agent | `a4mc`, `a4mc-telegram`, `a4mc-discord`, `a4mc-slack`, `a4mc-webhook` | Messenger channel contract & per-platform dialect crates | Apache-2.0 |
 | [Acativa](#6-acativa-aca) | `ACA` | Runtime | `acativa`, `acativa-sdk`, `acativa-wasm` | `acativa` CLI / Strategy compiler & SQLite state engine | AGPL-3.0 |
-| [AgentOps-Runtime](#7-agentops-runtime-aor) | `AOR` | Runtime | `aor`, `aor-runtime`, 8 gate crates | `aor` CLI / Registered development workflow process gates | AGPL-3.0 |
+| [AgentOps-Runtime](#7-agentops-runtime-aor) | `AOR` | Runtime | `aor`, `aor-runtime`, `aor-store`, `aor-migrate`, 8 gate crates | `aor` CLI / Registered development workflow process gates | AGPL-3.0 |
 | [Fairliny-Gateway](#8-fairliny-gateway-fl) | `FL` | Runtime | `fairliny-gateway` | `fairliny` CLI / Unified model gateway with live metering | AGPL-3.0 |
 | [Fairliny-Registrar](#9-fairliny-registrar-flr) | `FLR` | Runtime | `fairliny-registrar` | `flr` CLI / MCP union catalog dispatcher & daemon | AGPL-3.0 |
 | [Adapters-For-Model-Providers](#10-adapters-for-model-providers-a4mp) | `A4MP` | Shared | `a4mp` | Common model provider access layer (~240 catalog profiles) | Apache-2.0 |
-| [Credential-Lease](#11-credential-lease-cl) | `CL` | Shared | `credential-lease`, `-keychain` | Ephemeral, revocable, process-bound credential leases | Apache-2.0 |
-| [Metera](#12-metera-mt) | `MT` | Shared | 7 crates (token/balance detectors, Wasm) | Usage metering, token parsing, and journal accounting | Apache-2.0 |
-| [Agent-Context-Operators](#13-agent-context-operators-acop) | `ACOP` | Shared | `acop`, `acop-cli`, `acop-usage-core`, 13 codec crates | `acop` CLI / Offline conversation forensics & redaction | Apache-2.0 |
+| [Credential-Lease](#11-credential-lease-cl) | `CL` | Shared | `credential-lease`, `credential-lease-keychain` | Ephemeral, revocable, process-bound credential leases | Apache-2.0 |
+| [Metera](#12-metera-mt) | `MT` | Shared | 7 crates (token/balance detectors, `agent-statistics`, `collection-store`, `acop-usage-source`, `metera-sdk`, `metera-wasm`) | Usage metering, token parsing, and journal accounting | Apache-2.0 |
+| [Agent-Context-Operators](#13-agent-context-operators-acop) | `ACOP` | Shared | `acop`, `acop-cli`, `acop-usage-core`, 13 codec crates | `acop` CLI / Offline conversation forensics, transforms & redaction | Apache-2.0 |
 
 ---
 

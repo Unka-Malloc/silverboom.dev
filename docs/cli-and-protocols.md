@@ -2,7 +2,7 @@
 ---
 # CLI Tools, Wire Protocols & Interfaces Reference
 
-This document is the technical reference for the command-line interfaces (CLIs), wire protocols and sidecars, extension port interfaces, and environment variables across the Silverboom infrastructure matrix.
+Technical reference for the command-line interfaces, wire/sidecar protocols, Rust extension traits, configuration schemas, and environment variables across the Silverboom infrastructure matrix.
 
 ---
 

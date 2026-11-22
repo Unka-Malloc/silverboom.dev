@@ -1,18 +1,14 @@
 ---
 ---
-# Silverboom Official Documentation — Unified Entry Point
+# Silverboom Documentation — Unified Entry Point
 
-Welcome to the official technical documentation for **Silverboom**, a modular, high-performance agent infrastructure matrix composed of thirteen specialized Rust projects and an open architecture portal.
-
-Silverboom equips developers, platform architects, and operations teams with production-grade building blocks to connect, execute, secure, observe, and orchestrate autonomous AI agents.
+**Silverboom** is a modular agent infrastructure matrix composed of thirteen focused Rust repositories. It gives developers, platform engineers, and infrastructure teams reusable building blocks to connect, supervise, secure, meter, and orchestrate autonomous AI agents without locking into a monolithic framework.
 
 ---
 
-## Architectural Philosophy: "Two Directions. One Foundation."
+## Architectural Model: "Two Directions. One Foundation."
 
-Most AI frameworks force a trade-off: either you write scripts tied to a single vendor's agent harness, or you accept an opaque monolithic framework that hides process lifecycle, credentials, and network I/O.
-
-Silverboom resolves this tension through a clear, symmetric paradigm:
+Most agent frameworks force a choice between brittle per-CLI scripts or an opaque monolith that hides process trees, credentials, and network I/O. Silverboom separates bottom-up adapter mechanics from top-down orchestration across two symmetric layers and a shared foundation:
 
 ```
                       ┌────────────────────────────────────────┐
@@ -48,7 +44,7 @@ Silverboom resolves this tension through a clear, symmetric paradigm:
 - **`Agents-With-Profiles` (AwP)**: Behavioral transformations turning base agents into specialized virtual agents via declarative overlays.
 - **`Adapter-For-All-Agents` (A4AA)**: Universal adapter sidecar across ACP (Agent Client Protocol 3.x), RPC, CLI, and serve lanes with PTY process supervision.
 - **`Hook-Engine` (AHE)**: Formal agent lifecycle hook DSL, type checker, and harness installation planner.
-- **`A4MC`**: Multi-channel messenger adapter lowering chat platforms (Telegram, Slack, Discord) onto normalized channel contracts.
+- **`A4MC`**: Multi-channel messenger adapter bridging Telegram, Slack, Discord, and signed webhooks onto normalized channel contracts.
 
 ### 2. Strategy Down (Runtime Layer)
 *The runtime language is maximal.* Top-down orchestration executes collaboration contracts and enforces organizational guardrails:
@@ -80,7 +76,7 @@ Cross-cutting infrastructure services powering both directions:
 
 ## Product Lines & Composable Solution Bundles
 
-Silverboom is **not a single monolithic product or all-in-one binary**. Instead, it is organized into **five distinct product lines across thirteen repositories** whose Rust crates are embedded directly as granular library dependencies—or isolated behind single-purpose stdio/HTTP sidecar protocols and Wasm decision kernels—so your host application composes only the solution bundle it needs:
+Silverboom is organized into **five composable product lines across thirteen repositories**. Embed individual Rust crates directly in-process, or isolate components behind stdio/HTTP sidecars and WebAssembly decision kernels:
 
 | Product Line | Core Repositories & Crates | Integration Mode & License Boundary | Solution Focus |
 |---|---|---|---|
