@@ -218,7 +218,7 @@ The connector speaks ordinary MCP stdio JSON-RPC to its caller. After `initializ
 An ordinary MCP stdio server cannot be registered as a backend directly — front it with a host-supplied adapter process that speaks the declared framed protocol (`{"protocol","id","workflowId","method":"execute","args":[invoke argv with {request} substituted]}` per stdin line, one matching reply per stdout line).
 
 ### Step 4: Issue an Ephemeral Credential Lease into the Gateway
-Protect upstream LLM keys with time-bounded, revocable leases instead of leaking raw API keys into environment variables. The custody owner mints a fresh, process-bound lease through the `credential-lease` API and hands its `CredentialHandoff` projection to the gateway over a process-local channel — an inherited read-only file descriptor named by `FAIRLINY_HANDOFF_FD` — never a file, argument or environment value. A handoff document is always *minted* by custody at spawn time: it carries the lease's duration bound and epoch, and the sidecar stamps its own deadline when it rebuilds the lease — a copied or hand-edited document fails the closed-schema parse or the expiry check on arrival:
+Protect upstream LLM keys with time-bounded, revocable leases instead of leaking raw API keys into environment variables. The custody owner mints a fresh, process-bound lease through the `credential-lease` API and hands its `CredentialHandoff` projection to the gateway over a process-local channel — an inherited read-only file descriptor named by `FAIRLINY_HANDOFF_FD` — never a file, argument or environment value. A handoff document is always *minted* by custody at spawn time: it carries the lease's duration bound and epoch, and the sidecar stamps its own deadline from the serialized bound when it rebuilds the lease. A hand-edited document fails the closed-schema parse — but a verbatim copy does *not*: while the custody epoch stays live and its credentials unexpired, a copy still parses and rebuilds into a working lease. The process-local carrier is what keeps the document from being copied, and epoch rotation is what revokes every copy at once:
 
 ```sh
 cd ../Credential-Lease && cargo build --release
@@ -228,7 +228,11 @@ cargo test --test handoff_flow
 # Build the gateway binary and write the routing table *before* the spawn:
 # `fairliny serve` reads FAIRLINY_CONFIG at startup, so a config written
 # afterwards would leave the child running an empty route set.
-cd ../Fairliny-Gateway && cargo build --release
+# --locked honors the repository's committed Cargo.lock, which already
+# pins the wasmi 2.0.0 its metering path requires — wasmi 2.0.0 is yanked
+# upstream, so a fresh resolution cannot select it, but a locked build
+# reuses the pinned entry and compiles clean.
+cd ../Fairliny-Gateway && cargo build --release --locked
 cat << 'EOF' > routes.json
 {
   "upstreamDeadlineSecs": 30,
@@ -252,36 +256,101 @@ mkdir -p fairliny-state
 
 ```rust
 // In the custody-owning host — mint the lease, project the handoff, spawn.
-// One published dependency set compiles the host and supplies both the
-// credential kinds and the file epoch source the sidecar understands:
+// The host declares no fairliny-gateway dependency: published
+// fairliny-gateway 0.1 transitively pins the yanked wasmi =2.0.0 (through
+// agent-statistics → acop-usage-source → metera-sdk's default `host`
+// feature), so a fresh host lockfile cannot resolve it. The custody
+// boundary is the handoff document's schema, so the host declares the
+// same ProviderCredential family and file epoch source the locked
+// gateway build parses — this set resolves clean from a fresh lockfile:
 //
 //   [dependencies]
 //   anyhow = "1"
 //   credential-lease = "0.3"
 //   credential-lease-keychain = "0.1"
-//   fairliny-gateway = "0.1"
 //   libc = "0.2"
 //   uuid = { version = "1", features = ["v4"] }
 //
 //   [target.'cfg(target_os = "macos")'.dependencies]
+//   block2 = "0.6"
 //   core-foundation = "0.10"
-//   objc2-local-authentication = { version = "0.3", features = ["LAContext"] }
+//   objc2 = "0.6"
+//   objc2-foundation = "0.3"
+//   objc2-local-authentication = { version = "0.3", features = ["LAContext", "block2"] }
+use block2::RcBlock;
 use core_foundation::base::{CFType, CFTypeRef, TCFType};
 use credential_lease::lease::CredentialLease;
-use credential_lease::{LeaseEpochSource, LeasedCredential, SecretBytes};
+use credential_lease::{CredentialKind, LeaseEpochSource, LeasedCredential, SecretBytes};
 use credential_lease_keychain::{
     AddItemOutcome, Keychain, KeychainAuthContext, KeychainItemQuery,
 };
-use fairliny_gateway::leases::{FileEpochSource, ProviderCredential};
-use objc2_local_authentication::LAContext;
+use objc2::runtime::Bool;
+use objc2_foundation::{NSError, NSString};
+use objc2_local_authentication::{LAContext, LAPolicy};
 use std::collections::BTreeMap;
 use std::io::Write;
 use std::os::fd::IntoRawFd;
 use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
+use std::sync::mpsc;
 use std::sync::Arc;
 use std::time::Duration;
+
+// The kind family the locked gateway build consumes — ApiKey | Bearer,
+// one kind per a4mp mechanism a provider handoff can carry. The schema
+// string is the custody boundary: a document minted under it parses
+// identically in the spawned `fairliny` process.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum ProviderCredential {
+    ApiKey,
+    Bearer,
+}
+
+impl CredentialKind for ProviderCredential {
+    const HANDOFF_SCHEMA: &'static str =
+        "fairliny.provider-credentials.handoff.v1";
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::ApiKey => "api-key",
+            Self::Bearer => "bearer",
+        }
+    }
+    fn from_str(value: &str) -> Option<Self> {
+        match value {
+            "api-key" => Some(Self::ApiKey),
+            "bearer" => Some(Self::Bearer),
+            _ => None,
+        }
+    }
+}
+
+// The file epoch source — the same contract the gateway's own
+// FileEpochSource follows: the file holds the active epoch UUID and is
+// re-read on every resolve, so owner rotation revokes with no cached
+// authorization window.
+struct FileEpochSource {
+    path: PathBuf,
+}
+
+impl FileEpochSource {
+    fn new(path: impl Into<PathBuf>) -> Self {
+        Self { path: path.into() }
+    }
+}
+
+impl LeaseEpochSource for FileEpochSource {
+    fn active_epoch(&self) -> anyhow::Result<Option<String>> {
+        match std::fs::read_to_string(&self.path) {
+            Ok(text) => {
+                let epoch = text.trim();
+                Ok((!epoch.is_empty()).then(|| epoch.to_owned()))
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(error.into()),
+        }
+    }
+}
 
 // The paths the child consumes — `Command::new` resolves PATH entries but
 // never shell aliases, so spawn the built executable by its real path.
@@ -306,9 +375,33 @@ let epoch = match epoch_source.active_epoch()? {
 };
 
 // macOS custody setup, owned by the host: the backend only carries an
-// already-authorized LAContext into SecItem — evaluating the
-// LocalAuthentication policy is the host's own step, custody never prompts.
+// already-authorized LAContext into SecItem and never prompts itself, so
+// the host evaluates the device-owner policy first. The reply block
+// lands asynchronously on a private framework queue — the channel
+// bridges it back, and a denial stops the walkthrough here, before any
+// enrollment or lookup touches custody.
 let la_context = unsafe { LAContext::new() };
+let (tx, rx) = mpsc::channel::<std::result::Result<(), String>>();
+let reply = RcBlock::new(move |success: Bool, error: *mut NSError| {
+    let verdict = if success.as_bool() {
+        Ok(())
+    } else {
+        Err(unsafe { error.as_ref() }
+            .map(|error| error.localizedDescription().to_string())
+            .unwrap_or_else(|| "owner authorization refused".to_owned()))
+    };
+    let _ = tx.send(verdict);
+});
+unsafe {
+    la_context.evaluatePolicy_localizedReason_reply(
+        LAPolicy::DeviceOwnerAuthentication,
+        &NSString::from_str("unlock the provider credential custody"),
+        &reply,
+    );
+}
+rx.recv()
+    .expect("the policy reply always lands")
+    .map_err(|refusal| anyhow::anyhow!("custody authorization denied: {refusal}"))?;
 let authorized_context = unsafe {
     CFType::wrap_under_get_rule(&*la_context as *const LAContext as CFTypeRef)
 };
@@ -330,8 +423,6 @@ let secret = keychain
     .copy_secret(&context, &query)?
     .expect("anthropic-main is enrolled in custody");   // SecretBytes — never a literal
 
-// ProviderCredential is the kind family fairliny consumes (ApiKey | Bearer,
-// schema "fairliny.provider-credentials.handoff.v1").
 let mut credentials = BTreeMap::new();
 credentials.insert(
     ProviderCredential::ApiKey,
@@ -361,6 +452,9 @@ let mut child = unsafe {
         .env("FAIRLINY_STATE_ROOT", &state_root)
         .env("FAIRLINY_HANDOFF_FD", "3")
         .env("FAIRLINY_EPOCH_FILE", &epoch_file)
+        // The raw enrollment key never crosses to the child — the secret
+        // reaches the gateway only through the handoff descriptor.
+        .env_remove("ANTHROPIC_API_KEY")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .pre_exec(move || {

@@ -324,7 +324,7 @@ The serialized handoff document (a closed, secret-bearing JSON object bounded by
   ]
 }
 ```
-The parser is closed-schema and typed: duplicate keys, unknown fields and oversized payloads are refused before any credential material is read. `epoch` pins the lease to the custody owner's active epoch — rotating the epoch source revokes every outstanding lease at once.
+The parser is closed-schema and typed: duplicate keys, unknown fields and oversized payloads are refused before any credential material is read. `epoch` pins the lease to the custody owner's active epoch — rotating the epoch source revokes every outstanding lease at once. The receiver stamps its own deadline from `leaseDurationSeconds` on rebuild, so a verbatim copy of a valid document still rebuilds while the epoch stays live and its credentials unexpired — containment comes from the process-local carrier (`FAIRLINY_HANDOFF_FD`) and epoch revocation, not from the document invalidating itself.
 
 ### 3. `routes.json` (`Fairliny-Gateway`)
 ```json
