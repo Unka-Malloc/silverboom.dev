@@ -228,12 +228,13 @@ cargo test --test handoff_flow
 # Build the gateway binary and write the routing table *before* the spawn:
 # `fairliny serve` reads FAIRLINY_CONFIG at startup, so a config written
 # afterwards would leave the child running an empty route set.
-# The matching revision is the 0.2.0 checkout at commit 7f27561 — its
-# committed Cargo.lock resolves credential-lease 0.3.0 and already pins
-# the wasmi 2.0.0 the metering path requires; wasmi 2.0.0 is yanked
-# upstream, so a fresh resolution cannot select it, but a locked build
-# reuses the pinned entry and compiles clean.
-cd ../Fairliny-Gateway && git checkout 7f27561 && cargo build --release --locked
+# The matching revision is the upstream nightly head at commit
+# 9cc1d90dd94202c2a3e1cfc67df7c4ac1c26e108 — its committed Cargo.lock
+# resolves credential-lease 0.3.0 and already pins the wasmi 2.0.0 the
+# metering path requires; wasmi 2.0.0 is yanked upstream, so a fresh
+# resolution cannot select it, but a locked build reuses the pinned
+# entry and compiles clean.
+cd ../Fairliny-Gateway && git checkout 9cc1d90dd94202c2a3e1cfc67df7c4ac1c26e108 && cargo build --release --locked
 cat << 'EOF' > routes.json
 {
   "upstreamDeadlineSecs": 30,
