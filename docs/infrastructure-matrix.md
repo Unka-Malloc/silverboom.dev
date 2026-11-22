@@ -53,7 +53,7 @@ This guide is organized according to Silverboom's core architecture: **Agent Lay
     "profiles": {
       "security-reviewer": {
         "agent": "opencode-auto",
-        "model": "claude-3-7-sonnet",
+        "model": "claude-sonnet-5-5",
         "instructions": "You are a senior Rust security auditor...",
         "env": {"RUSTFLAGS": "-D warnings"}
       }
@@ -128,7 +128,7 @@ This guide is organized according to Silverboom's core architecture: **Agent Lay
   - One dialect crate per channel — `a4mc-telegram`, `a4mc-discord`, `a4mc-slack`, `a4mc-webhook` — each lowering its platform's native receive mechanism onto the contract.
   - `a4mc-telegram` implements bounded fair long polling with the Telegram Bot API:
     - Update-id deduplication and a durable `BindingStore` for per-chat pairing/agent/session bindings.
-    - `/pair`-based chat admission plus a slash-command surface (`/agent`, `/session`, `/status`, `/stop`, …).
+    - `/pair` mints a pairing code the host must approve (`BindingStore::approve`) before the chat is admitted, plus a slash-command surface (`/agent`, `/session`, `/status`, `/stop`, …).
     - Outbound sends with adapter-side idempotency dedupe.
 - **Integration Modes**:
   - *Embeddable dialect crates*: a host application installs `a4mc::custody` and `a4mc::lane`, opens a `BindingStore`, and runs e.g. `a4mc_telegram::run_channel_loop` — the dialects ship as libraries, not standalone binaries.
@@ -271,7 +271,7 @@ This guide is organized according to Silverboom's core architecture: **Agent Lay
   - Canonical `acop-conversation/1` JSON specification representing the superset of conversation semantics.
   - 13 per-agent codec crates under `crates/` projecting the superset onto each native format.
   - Fast offline grep search (`acop search`) across local transcript directories with regex and context lines (`-C 2`).
-  - In-place atomic redaction (`acop edit --redact <pattern>`) with automated backup creation.
+  - In-place atomic editing (`acop edit --delete|--redact|--scrub <selector> [--dry-run]`) — `--redact` blanks a selected record's textual payload, `--scrub` masks only credential-shaped spans — with automated backup creation.
   - Format transformation (`acop transform --from <agent> --to <agent>`).
   - Conversation snapshotting and branching (`acop fork`).
 - **Integration Modes**:

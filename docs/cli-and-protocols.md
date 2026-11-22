@@ -183,7 +183,7 @@ This document is the technical reference for the command-line interfaces (CLIs),
   | `session/close` | `{sessionId}` | `{}` (idempotent; closes an active turn too) |
 - `AgentSpec` is serialized camelCase with a flattened lane: `"lane": "acp" | "rpc" | "cli" | "serve"` plus the lane's own fields; `command.env` is an `EnvPolicy` — `{"sanitized": {"inherit": [...], "set": {...}}}` or `{"inheritAll": {"set": {...}}}`.
   ```json
-  {"jsonrpc":"2.0","id":1,"method":"session/open","params":{"spec":{"id":"claude-acp","lane":"acp","command":{"program":"claude","args":["--acp"],"env":{"sanitized":{"inherit":[],"set":{}}}}},"cwd":"/path"}}
+  {"jsonrpc":"2.0","id":1,"method":"session/open","params":{"spec":{"id":"claude","lane":"cli","command":{"program":"claude","args":[],"env":{"sanitized":{"inherit":[],"set":{}}}},"args":["--print","--input-format","stream-json","--output-format","stream-json","--verbose","--include-partial-messages","--model","{model}","--effort","{effort}","--permission-mode","{permission}","--append-system-prompt","{instructions}"],"promptChannel":"stdin","resumeArgs":["--resume","{sessionId}"],"stdinTemplate":{"type":"user","message":{"role":"user","content":[{"type":"text","text":"{prompt}"}]}},"jsonLines":true,"sessionIdPath":"session_id","resultSelector":"result","resultPath":"result","permissionModes":["default","manual","acceptEdits","plan","auto","dontAsk","bypassPermissions"]},"cwd":"/path"}}
   ```
 - **Environment boundary**: `sanitized.inherit` names and `hostEnv` indirections are confined to the inert `INHERITED_ENV` allowlist (PATH, HOME, locale, temp — never credentials); `secret` references are refused over the wire; `inheritAll` is refused unless the sidecar was launched with `--trust-host-env`.
 - **Traffic (sidecar → host)**:
@@ -274,11 +274,11 @@ name = "github"
 callers = ["antigravity", "claude-code", "cursor"]
 control = ["github_cancel"]           # optional: tool names reserved to the control channel
 [service.backend]
-program = "npx"
-args = ["-y", "@modelcontextprotocol/server-github"]
-protocol = "myhost.stdio.v1"          # the child program's framed protocol label
-invoke = ["{request}"]                # argv template; {request} = the serialized call envelope
-env = { GITHUB_PERSONAL_ACCESS_TOKEN = "ghp_mock..." }   # overrides on the inherited env
+program = "flr-stub-backend"          # a real backend is a host-supplied framed-protocol adapter
+args = []
+protocol = "flr.stdio.v1"             # the child program's framed protocol label
+invoke = ["echo", "{request}"]        # argv template; {request} = the serialized call envelope
+env = { FLR_STUB_MARKER = "github" }  # overrides on the inherited env
 
 [[service.tools]]
 name = "github_list_repos"
@@ -344,7 +344,7 @@ The parser is closed-schema and typed: duplicate keys, unknown fields and oversi
     {
       "model": "reasoning",
       "provider": "anthropic",
-      "upstreamModel": "claude-3-7-sonnet-20250219",
+      "upstreamModel": "claude-opus-5-5",
       "protocol": "anthropic-messages",
       "auth": "api-key",
       "credentialScope": "anthropic-key"

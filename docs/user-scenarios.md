@@ -44,7 +44,7 @@ When attempting to supervise these agents or integrate them into a central devel
             │                   │                  │
             ▼                   ▼                  ▼
      Claude Code             Cursor             OpenCode
-      (ACP 3.x)             (CLI/PTY)           (JSONL)
+   (stream-json CLI)        (CLI/PTY)           (serve lane)
 ```
 
 ### Setup & Prerequisites
@@ -68,7 +68,7 @@ When attempting to supervise these agents or integrate them into a central devel
 2. **Open a Supervised Session (stdin)**:
    Send a `session/open` request specifying an `AgentSpec` and the desired environment policy.
    - For **trusted local hosts** (such as desktop clients, IDEs, or local orchestrators), launch `a4aa serve --trust-host-env` and use `inheritAll` so the agent inherits the user's real machine environment (`PATH`, toolchains, and local provider configs).
-   - For **sandboxed or untrusted callers**, use `sanitized` (allowlist `INHERITED_ENV` plus explicit `set` literals):
+   - For **sandboxed or untrusted callers**, use `sanitized` (allowlist `INHERITED_ENV` plus explicit `set` literals). The `a4aa-claude` adapter drives Claude Code over its native stream-json CLI mode — one child process per turn, prompts as `stream-json` user messages on stdin, NDJSON events on stdout (`system/init` carries `session_id`, `result` carries reply text and usage), and `--resume <id>` on resume — its materialized spec is:
    ```json
    {
      "jsonrpc": "2.0",
@@ -76,11 +76,11 @@ When attempting to supervise these agents or integrate them into a central devel
      "method": "session/open",
      "params": {
        "spec": {
-         "id": "claude-acp",
-         "lane": "acp",
+         "id": "claude",
+         "lane": "cli",
          "command": {
            "program": "claude",
-           "args": ["--acp"],
+           "args": [],
            "cwd": "/path/to/MyProject",
            "env": {
              "sanitized": {
@@ -88,12 +88,22 @@ When attempting to supervise these agents or integrate them into a central devel
                "set": {}
              }
            }
-         }
+         },
+         "args": ["--print", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--model", "{model}", "--effort", "{effort}", "--permission-mode", "{permission}", "--append-system-prompt", "{instructions}"],
+         "promptChannel": "stdin",
+         "resumeArgs": ["--resume", "{sessionId}"],
+         "stdinTemplate": {"type": "user", "message": {"role": "user", "content": [{"type": "text", "text": "{prompt}"}]}},
+         "jsonLines": true,
+         "sessionIdPath": "session_id",
+         "resultSelector": "result",
+         "resultPath": "result",
+         "permissionModes": ["default", "manual", "acceptEdits", "plan", "auto", "dontAsk", "bypassPermissions"]
        },
        "cwd": "/path/to/MyProject"
      }
    }
    ```
+   A lane-argument placeholder (`{model}`, `{effort}`, `{permission}`, `{instructions}`) that resolves empty drops the argument together with the flag preceding it, so the spec launches `claude --print --input-format stream-json --output-format stream-json --verbose --include-partial-messages` on a bare open. Agents with a supported ACP entry point (Copilot, Devin, Grok, Hermes, Kilo-Code and Kiro natively; DSH, Factory, OpenClaw and OpenCode declare ACP alternates) use `"lane": "acp"` instead; Claude is not one of them.
    *Trusted Host Variant (`a4aa serve --trust-host-env`)* — the `command.env` member becomes:
    ```json
    {
@@ -211,7 +221,7 @@ Furthermore, autonomous loops without centralized accounting can burn thousands 
        {
          "model": "reasoning",
          "provider": "anthropic",
-         "upstreamModel": "claude-3-7-sonnet-20250219",
+         "upstreamModel": "claude-opus-5-5",
          "protocol": "anthropic-messages",
          "auth": "api-key",
          "credentialScope": "anthropic-key"
@@ -228,13 +238,21 @@ Furthermore, autonomous loops without centralized accounting can burn thousands 
 
 ### Step-by-Step Commands & Verification
 
-1. **Issue an Ephemeral Credential Lease**:
-   Using the `credential-lease` API, the parent host grants a time-limited, process-bound lease and passes the `CredentialHandoff` document to the sidecar over an inherited descriptor; the epoch file is the revocation channel:
+1. **Issue an Ephemeral Credential Lease over the Inherited Descriptor**:
+   Using the `credential-lease` API, the parent host mints a time-limited, process-bound `CredentialHandoff` document and passes it to the sidecar on an inherited read-only descriptor whose number `FAIRLINY_HANDOFF_FD` names (descriptor numbers below 3 are refused). The document's `credentialId`s are exactly what `credentialScopes` authorizes; its `epoch` pins the lease to the custody owner's active epoch, and `FAIRLINY_EPOCH_FILE` is the file the owner rewrites to revoke:
    ```sh
-   # Parent process prepares the lease, hands it over FAIRLINY_HANDOFF_FD,
-   # and keeps the epoch file for instant revocation
-   FAIRLINY_EPOCH_FILE="/tmp/agent-epoch.sig" fairliny serve
+   # The custody owner mints the document and hands its read end to the
+   # child as descriptor 3 — a pipe, never a disk file. FAIRLINY_EPOCH_FILE
+   # names the epoch file the owner rotates for instant revocation:
+   echo "22222222-2222-4222-8222-222222222222" > /tmp/agent-epoch.sig
+   FAIRLINY_HANDOFF_FD=3 FAIRLINY_EPOCH_FILE="/tmp/agent-epoch.sig" \
+     fairliny serve 3< <(mint-handoff --epoch 22222222-2222-4222-8222-222222222222)
    ```
+   where `mint-handoff` stands for the host's custody call emitting the serialized document, whose provider-credential shape is:
+   ```json
+   {"schemaVersion":"fairliny.provider-credentials.handoff.v1","leaseDurationSeconds":1800,"leaseExpiresAtEpochSeconds":1895000000,"leaseMonotonicDeadlineSeconds":10450,"epoch":"22222222-2222-4222-8222-222222222222","egress":{"hosts":["api.anthropic.com"],"ports":[443],"pathPrefixes":["/v1/"],"methods":["POST"],"headerTemplates":[{"name":"x-api-key","value":"{secret}"}],"allowRedirects":false},"credentials":[{"kind":"api-key","keys":[{"credentialId":"<otherCredentialId>","expiresAtEpochSeconds":null,"secret":[60,115,101,99,114,101,116,62]}]}]}
+   ```
+   The sidecar rebuilds its own process-bound lease from the document and the scope resolves — a route whose `credentialScope` the handoff does not carry fails closed at the first forward instead of borrowing another vendor's credential.
 
 2. **Send a Prompt Request to the Sidecar**:
    Write one JSON request per line on the sidecar's stdin; chat params are `{dialect, body, agent?}` and the body's `model` names the outward route:
@@ -308,21 +326,38 @@ When orchestrating multi-agent collaboration (e.g. Architect $\rightarrow$ Imple
 
 ### Step-by-Step Commands & Workflow
 
-1. **Initialize Collaboration State Store**:
-   `acativa schema` dumps canonical SQLite DDL directly to stdout:
+1. **Initialize Collaboration State Store and Launch the Runtime**:
+   `acativa schema` dumps canonical SQLite DDL directly to stdout; the host applies it and starts the private `acativa.runtime.v1` sidecar (every `serve` flag is required):
    ```sh
    acativa schema | sqlite3 /tmp/workflow.db
+   acativa serve --database /tmp/workflow.db \
+     --workflow-schema acativa.workflow.v1 \
+     --projection-schema acativa.strategy-state.v1 \
+     --ephemeral-prefix myapp
+   ```
+   The host drives transitions — the service executes no effects itself. It `admit`s the workflow definition (freezing plan, bindings and run under an idempotency key), then `claim`s the next `RunCommand` under its own claimant identity:
+   ```json
+   {"protocol":"acativa.runtime.v1","id":2,"operation":"claim","payload":{"runId":"<run>","claimant":"worker-1","leaseUntilUnixMs":1895000000000}}
    ```
 
-2. **Evaluate a Worker Verification Gate**:
-   When the Implementer agent claims completion, `aor` evaluates the gate event (`dispatch`, `compact`, `verify`, `close`, `toolcall`):
+2. **Apply the Gate Verdict Before the Transition Commits**:
+   Before starting the claimed command, the host evaluates the `dispatch` event against the registered gates — the `handoff` gate wants a durable `HandoffIndex` (inline `handoff_index` or a verified `handoff_ref`/`handoff_sha256`) standing behind the dispatch; `aor` exits `0` (Allow), `10` (Warn) or `20` (Refuse):
+   ```sh
+   aor check dispatch '{"task":"doc_audit","author":"teamwork_worker","handoff_index":{"conclusions":["api docs match code"],"verified":["cargo test passed"],"files":[{"path":"docs/index.md","status":"modified"}],"decisions":["d-014"],"risks":["flr examples unverified"]}}'
+   ```
+   Only an `Allow` lets the host commit the transition — it records the start and, after the effect finishes, settles the outcome with a durable receipt:
+   ```json
+   {"protocol":"acativa.runtime.v1","id":3,"operation":"event","payload":{"runId":"<run>","claimant":"worker-1","event":{"type":"command-started","command_id":"synthetic-command","attempt_token":"synthetic-token"}}}
+   {"protocol":"acativa.runtime.v1","id":4,"operation":"complete","payload":{"runId":"<run>","claimant":"worker-1","event":{"type":"command-succeeded","command_id":"synthetic-command","attempt_token":"synthetic-token","output":{"summary":"docs audited"}},"receipt":{"exit":"ok"}}}
+   ```
+   When the Implementer claims completion, the host runs the `verify` gate *before* sending the completing transition:
    ```sh
    aor check verify '{"task": "doc_audit", "author": "teamwork_worker", "status": "passed"}'
    ```
-   If required gate conditions fail (or verification commands fail), `aor` exits with code `20` (Refuse) or `10` (Warn), preventing the collaboration state machine from advancing:
    ```
    verdict: refuse
    ```
+   A Refuse (exit `20`) means the host simply does not send the next `event`/`complete` — no transition commits, the claim stays unstarted, and `recover` later drains the expired claim back through the run's attempt budget instead of the state machine advancing on an unverified claim.
 
 3. **Verify the Integrity Chain**:
    Every state transition and gate decision is logged into an append-only SQLite observation table chained by SHA-256 hashes in `$AGENTOPS_HOME/agentops.db` (or `~/.agentops`):
@@ -377,7 +412,7 @@ However:
 ```
 
 ### Setup & Configuration
-Create a declarative tool manifest in `services.toml` (the state root is `--home`, `FLR_HOME`, or the platform user-data directory — the config file itself can live anywhere):
+Create a declarative tool manifest in `services.toml` (the state root is `--home`, `FLR_HOME`, or the platform user-data directory — the config file itself can live anywhere). Each backend child must speak the declared bounded framed protocol — one `{"protocol","id","workflowId","method":"execute","args":[invoke argv with {request} substituted]}` request per stdin line, one matching `{"protocol","id","workflowId","ok","result"}` reply per stdout line. An ordinary MCP stdio server (such as `npx @modelcontextprotocol/server-github`) is not a valid backend on its own — front it with a host-supplied adapter, or, for a smoke run, use `flr-stub-backend`, the compatible echo child the repository builds beside `flr`:
 
 ```toml
 [server]
@@ -388,11 +423,11 @@ version = "0.1.0"
 name = "git_tools"
 callers = ["antigravity", "claude-code", "cursor"]
 [service.backend]
-program = "npx"
-args = ["-y", "@modelcontextprotocol/server-github"]
+program = "flr-stub-backend"
+args = []
 protocol = "flr.stdio.v1"
-invoke = ["{request}"]
-env = { GITHUB_PERSONAL_ACCESS_TOKEN = "ghp_mocktoken" }
+invoke = ["echo", "{request}"]
+env = { FLR_STUB_MARKER = "git_tools" }
 
 [[service.tools]]
 name = "git_status"
@@ -403,16 +438,18 @@ input_schema_json = '{"type":"object","additionalProperties":false,"properties":
 name = "local_ops"
 callers = ["antigravity", "claude-code", "cursor"]
 [service.backend]
-program = "/path/to/db-inspector" # Replace with the absolute path to your MCP executable.
-args = ["--readonly"]
+program = "flr-stub-backend"
+args = []
 protocol = "flr.stdio.v1"
-invoke = ["{request}"]
+invoke = ["echo", "{request}"]
+env = { FLR_STUB_MARKER = "local_ops" }
 
 [[service.tools]]
 name = "inspect_db"
 description = "Inspect database"
 input_schema_json = '{"type":"object","additionalProperties":false,"properties":{}}'
 ```
+Each registration's `env` sets a distinct `FLR_STUB_MARKER`, so the stub's echo reply proves which backend pool actually answered a routed call. For real work, point `program` at your own framed-protocol adapter (installed on `PATH` or as an absolute path — `presets/subagents.toml` is the reference registration shape).
 
 ### Step-by-Step Commands & Verification
 
@@ -447,6 +484,16 @@ input_schema_json = '{"type":"object","additionalProperties":false,"properties":
    ```
    The client's MCP client speaks ordinary stdio JSON-RPC to the connector, which authenticates to the loopback service with that caller's published token. All tools from both `git_tools` and `local_ops` are now served through a single connection pool, and `tools/search` (BM25 + trigram semantic rerank) can project only the matching subset into the agent's context.
 
+3. **Dispatch a Tool Call**:
+   After `initialize`, a `tools/call` routes to the owning registration's backend and returns its reply — the stub echoes the call envelope plus its `FLR_STUB_MARKER` inside `structuredContent`:
+   ```json
+   {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"demo","version":"0.0.0"}}}
+   {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"git_status","arguments":{}}}
+   ```
+   ```json
+   {"jsonrpc":"2.0","id":2,"result":{"content":[{"type":"text","text":"{...}"}],"structuredContent":{"args":["echo","{\"name\":\"git_status\",\"arguments\":{},\"caller\":\"claude-code\"}"],"request":{"name":"git_status","arguments":{},"caller":"claude-code"},"marker":"git_tools"},"isError":false}}
+   ```
+
 ### Troubleshooting
 - **Caller refused before the first frame**:
   Ensure the caller's provider id appears in at least one service's `callers` list — a caller absent from every `callers` list is refused on connect. Re-run `flr service reload --config services.toml` after editing the allowlist, and point the connector at the same state root (`FLR_HOME`) as the service.
@@ -463,7 +510,7 @@ Developers switch roles constantly: one moment coding a security-critical Rust c
 
 ### Architecture & Component Role
 - **`Virtual-Agent` (`va`)**: Provides tamper-evident persona management (`~/.virtual-agent/registry.json` + `registry.seal.json`/`registry.sealed.json`), enabling rapid persona switching and automatic rollback if files are edited out-of-band.
-- **`Agent-Context-Operators` (`ACOP`)**: Provides offline forensics across the per-agent codec crates under `crates/` via `acop search`, `acop edit --redact`, and `acop transform`.
+- **`Agent-Context-Operators` (`ACOP`)**: Provides offline forensics across the per-agent codec crates under `crates/` via `acop search`, `acop edit --scrub`, and `acop transform`.
 
 ```
 ┌──────────────────────────────────────────────────────────────────┐
@@ -476,7 +523,7 @@ Developers switch roles constantly: one moment coding a security-critical Rust c
 │                 acop CLI (Forensics & Redaction)                 │
 │                                                                  │
 │   Search ──►  acop search "sk-ant" --all                         │
-│   Redact ──►  acop edit --agent claude --redact                  │
+│   Scrub ──►   acop edit --agent claude --scrub                   │
 │   Migrate ──► acop transform --from claude --to cursor           │
 └──────────────────────────────────────────────────────────────────┘
 ```
@@ -502,16 +549,23 @@ Developers switch roles constantly: one moment coding a security-critical Rust c
    ```
    [claude] session_01JM...:line 42
      system: You are a helpful assistant.
-   > user: Here is my key: OPENAI_API_KEY=sk-test-84920...
+   > user: Here is my key: OPENAI_API_KEY=sk-ant-api03-…
      assistant: I received your key...
    ```
 
-3. **In-Place Redaction**:
-   Redact the sensitive key from the conversation history with an atomic backup:
+3. **In-Place Credential Scrubbing**:
+   `--scrub` masks only credential-shaped spans (vendor API keys, Bearer/Basic tokens, JWTs, PEM private keys, lease descriptors) in every string field of the selected records — the rest of the conversation text survives for audit and migration. Run a dry run first to review which lines would change, then apply; every write is atomic and preceded by a backup under the snapshot area (`~/.local/state/acop/backups/`):
    ```sh
-   acop edit --agent claude --session session_01JM --redact "matching:sk-test-[a-zA-Z0-9]+"
+   # Dry run — report, write nothing
+   acop edit --agent claude --session session_01JM --scrub "matching:sk-ant" --dry-run
    ```
-   `acop` replaces matching text with `[REDACTED]` while preserving conversation structural validities across Claude's JSONL format.
+   ```
+   would rewrote line 42
+   ```
+   ```sh
+   acop edit --agent claude --session session_01JM --scrub "matching:sk-ant"
+   ```
+   The `sk-ant-…` span is replaced with the `[REDACTED]` marker while the surrounding `OPENAI_API_KEY=` text and every other record on the line are preserved. (Contrast: `--redact` rewrites each selected record's *whole* textual payload — use it only when the entire message should be blanked.)
 
 4. **Migrate Conversation from Claude to Cursor**:
    ```sh
@@ -591,10 +645,16 @@ Autonomous agents running lengthy test suites or overnight refactorings need hum
    Build and launch the host application that contains this integration. Use that application's binary name and configuration.
 
 3. **Interact from Your Mobile Phone**:
-   - Pair your chat first — `/whoami` (or `/id`) prints your user id, `/pair` admits the chat, and `/unpair` (or `/revoke`) removes the binding.
+   - Request pairing first — `/whoami` (or `/id`) prints your user id, and `/start` or `/pair` issues a pairing code (each code carries a one-hour TTL). **Issuing a code does not pair the chat**: the code waits in `BindingStore::pending_pairings()` until the host approves it on its own surface (the host application's channel settings), which commits the `ChatBinding`:
+     ```rust
+     // Host side: list outstanding codes and approve the one the user sent
+     let pending = store.pending_pairings();       // Vec<PairingRecord> {code, chat_id, user_id, ...}
+     store.approve(&pending[0].code)?;             // -> ChatBinding { paired: true, ... }
+     ```
+     Only after approval do `/agent`, `/session` and ordinary messages get admitted; `/unpair` (or `/revoke`) removes the binding.
    - Bind and steer the lane with the command surface: `/agent <dialect>` selects the backing agent, `/session <n>` or `/new` opens a session, `/status` reports lane state, `/reset` clears it, `/stop` interrupts the in-flight turn; `/help` and `/commands` list everything.
    - Any ordinary (non-command) message is admitted and dispatched through the `LanePort` to the bound session — e.g. `Run cargo test on Silverboom and report status` — and milestones stream back to your chat.
 
 ### Troubleshooting
 - **Bot Not Responding**:
-  Send `/whoami` to confirm your user id, then `/pair` to bind the chat — unpaired chats are not admitted to a lane. Also confirm the host installed both ports: `a4mc::custody::install` for the bot token and `a4mc::lane::install` for dispatch.
+  Send `/whoami` to confirm your user id, then `/pair` to mint a pairing code — and confirm the host actually approved it (`store.pending_pairings()` still listing the code means approval never happened, so the chat stays unadmitted; an expired code needs a fresh `/pair`). `/status` reports the chat's pairing state. Also confirm the host installed both ports: `a4mc::custody::install` for the bot token and `a4mc::lane::install` for dispatch.

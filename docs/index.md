@@ -162,10 +162,11 @@ alias a4aa="./target/release/a4aa"
 # Launch a4aa in supervisor sidecar mode (NDJSON over stdio)
 a4aa serve
 ```
-Send a JSON-RPC `session/open` request using an `AgentSpec` over stdin (pass `--trust-host-env` to `a4aa serve` when trusted local hosts use `"inheritAll"`):
+Send a JSON-RPC `session/open` request using an `AgentSpec` over stdin (pass `--trust-host-env` to `a4aa serve` when trusted local hosts use `"inheritAll"`). The Claude adapter (`a4aa-claude`) drives Claude Code over its native stream-json CLI mode — one child process per turn, the prompt as a `stream-json` user message on stdin — the materialized spec is:
 ```json
-{"jsonrpc":"2.0","id":1,"method":"session/open","params":{"spec":{"id":"claude-acp","lane":"acp","command":{"program":"claude","args":["--acp"],"env":{"sanitized":{"inherit":[],"set":{}}}}}}}
+{"jsonrpc":"2.0","id":1,"method":"session/open","params":{"spec":{"id":"claude","lane":"cli","command":{"program":"claude","args":[],"env":{"sanitized":{"inherit":[],"set":{}}}},"args":["--print","--input-format","stream-json","--output-format","stream-json","--verbose","--include-partial-messages","--model","{model}","--effort","{effort}","--permission-mode","{permission}","--append-system-prompt","{instructions}"],"promptChannel":"stdin","resumeArgs":["--resume","{sessionId}"],"stdinTemplate":{"type":"user","message":{"role":"user","content":[{"type":"text","text":"{prompt}"}]}},"jsonLines":true,"sessionIdPath":"session_id","resultSelector":"result","resultPath":"result","permissionModes":["default","manual","acceptEdits","plan","auto","dontAsk","bypassPermissions"]},"cwd":"/path/to/MyProject"}}
 ```
+The `{model}`, `{effort}`, `{permission}` and `{instructions}` placeholders resolve per turn from `session/open` `options` and `session/prompt` fields; an argument whose placeholder resolves empty is dropped together with the flag preceding it.
 
 ### Step 3: Unify Local MCP Tools with Fairliny-Registrar
 Aggregate multiple Model Context Protocol (MCP) servers into a single authenticated loopback endpoint:
@@ -174,7 +175,10 @@ Aggregate multiple Model Context Protocol (MCP) servers into a single authentica
 cd ../Fairliny-Registrar && cargo build --release
 alias flr="./target/release/flr"
 
-# Create a minimal services.toml registration (or reference presets/subagents.toml)
+# Create a minimal services.toml registration (or reference presets/subagents.toml).
+# The backend child must speak the declared bounded framed protocol — the
+# repository ships `flr-stub-backend`, a compatible echo child built by the
+# same cargo build, which answers every call for a smoke run.
 cat << 'EOF' > services.toml
 [server]
 name = "mcp-gateway"
@@ -184,8 +188,8 @@ version = "0.1.0"
 name = "calculator"
 callers = ["dev-reviewer"]
 [service.backend]
-program = "/bin/sh"
-args = ["-c"]
+program = "./target/release/flr-stub-backend"
+args = []
 protocol = "flr.stdio.v1"
 invoke = ["echo", "{request}"]
 
@@ -203,9 +207,18 @@ flr serve --config services.toml
 ```sh
 flr connector --caller dev-reviewer
 ```
+The connector speaks ordinary MCP stdio JSON-RPC to its caller. After `initialize`, a `tools/call` routed to the registration returns the backend's reply — the stub echoes the call envelope inside `structuredContent`:
+```json
+{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"demo","version":"0.0.0"}}}
+{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"calculate","arguments":{"expr":"2+2"}}}
+```
+```json
+{"jsonrpc":"2.0","id":2,"result":{"content":[{"type":"text","text":"{\"args\":[\"echo\",\"{\\\"name\\\":\\\"calculate\\\",\\\"arguments\\\":{\\\"expr\\\":\\\"2+2\\\"},\\\"caller\\\":\\\"dev-reviewer\\\"}\"],\"request\":{\"name\":\"calculate\",\"arguments\":{\"expr\":\"2+2\"},\"caller\":\"dev-reviewer\"},\"marker\":\"\"}"}],"structuredContent":{"args":["echo","{\"name\":\"calculate\",\"arguments\":{\"expr\":\"2+2\"},\"caller\":\"dev-reviewer\"}"],"request":{"name":"calculate","arguments":{"expr":"2+2"},"caller":"dev-reviewer"},"marker":""},"isError":false}}
+```
+An ordinary MCP stdio server cannot be registered as a backend directly — front it with a host-supplied adapter process that speaks the declared framed protocol (`{"protocol","id","workflowId","method":"execute","args":[invoke argv with {request} substituted]}` per stdin line, one matching reply per stdout line).
 
-### Step 4: Issue Ephemeral Credential Leases
-Protect upstream LLM keys with time-bounded, revocable leases instead of leaking raw API keys into environment variables:
+### Step 4: Issue an Ephemeral Credential Lease into the Gateway
+Protect upstream LLM keys with time-bounded, revocable leases instead of leaking raw API keys into environment variables. The custody owner mints a `CredentialHandoff` document through the `credential-lease` API and hands it to the gateway over a process-local channel — an inherited read-only file descriptor named by `FAIRLINY_HANDOFF_FD` — never a file, argument or environment value:
 
 ```sh
 cd ../Credential-Lease && cargo build --release
@@ -221,18 +234,18 @@ cd ../Fairliny-Gateway && cargo build --release
 alias fairliny="./target/release/fairliny"
 
 # Create minimal model routing table — api-key/bearer routes require a
-# declared credential scope, so the document carries a credentialScopes map
+# declared credential scope naming the credentialIds the handoff may carry
 cat << 'EOF' > routes.json
 {
   "upstreamDeadlineSecs": 30,
   "credentialScopes": {
-    "anthropic-key": ["<credentialId>"]
+    "anthropic-key": ["11111111-1111-4111-8111-111111111111"]
   },
   "routes": [
     {
-      "model": "claude-3-5-sonnet",
+      "model": "claude-sonnet-5-5",
       "provider": "anthropic",
-      "upstreamModel": "claude-3-5-sonnet-20241022",
+      "upstreamModel": "claude-sonnet-5-5",
       "protocol": "anthropic-messages",
       "auth": "api-key",
       "credentialScope": "anthropic-key"
@@ -241,10 +254,25 @@ cat << 'EOF' > routes.json
 }
 EOF
 
-# Start the model gateway sidecar (NDJSON over stdin/stdout)
-fairliny serve --config routes.json
+# The host passes a valid lease for the configured scope: it mints the
+# handoff document (secret bytes elided below) and launches the sidecar
+# with the document arriving on an inherited read-only descriptor (fd 3):
+FAIRLINY_HANDOFF_FD=3 fairliny serve --config routes.json 3<<'HANDOFF'
+{"schemaVersion":"fairliny.provider-credentials.handoff.v1","leaseDurationSeconds":1800,"leaseExpiresAtEpochSeconds":1895000000,"leaseMonotonicDeadlineSeconds":10450,"epoch":"22222222-2222-4222-8222-222222222222","egress":{"hosts":["api.anthropic.com"],"ports":[443],"pathPrefixes":["/v1/"],"methods":["POST"],"headerTemplates":[{"name":"x-api-key","value":"{secret}"}],"allowRedirects":false},"credentials":[{"kind":"api-key","keys":[{"credentialId":"11111111-1111-4111-8111-111111111111","expiresAtEpochSeconds":null,"secret":[60,115,101,99,114,101,116,62]}]}]}
+HANDOFF
 ```
-Requests and replies are one JSON object per line on stdio. Metrics are collected locally and returned as Prometheus/OpenMetrics text by the `metrics.exposition` method — the host owns any HTTP listener that mounts it; `fairliny` opens no socket.
+The sidecar resolves the `anthropic-key` scope only because the document carries the authorized `credentialId` — a scope the handoff lacks fails closed rather than borrowing another credential. Requests and replies are one JSON object per line on stdio; the body's `model` names the outward route:
+```json
+{"id":1,"method":"chat.complete","params":{"dialect":"anthropic-messages","body":{"model":"claude-sonnet-5-5","max_tokens":256,"messages":[{"role":"user","content":"ping"}]}}}
+```
+*Reply*: `{"id":1,"result":{"body":{...},"losses":[]}}` (or `{"id":1,"error":"credential_lease_unavailable"}` when no lease was handed over). Metrics are collected locally and returned as Prometheus/OpenMetrics text by the `metrics.exposition` method — the host owns any HTTP listener that mounts it; `fairliny` opens no socket:
+```json
+{"id":2,"method":"metrics.exposition"}
+```
+```text
+metera_tokens_total{model="claude-sonnet-5-5",provider="anthropic",type="prompt"} 9
+metera_tokens_total{model="claude-sonnet-5-5",provider="anthropic",type="completion"} 21
+```
 
 ---
 
