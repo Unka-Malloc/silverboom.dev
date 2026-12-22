@@ -35,7 +35,7 @@ Technical reference for all thirteen repositories in the **Silverboom** ecosyste
 - **User Problem Solved**:
   Developers frequently need to run multiple specialized agent roles (e.g. security reviewer, frontend designer, unit test writer) on a single workstation without manually editing config files, overwriting prompts, or risking out-of-band tampering.
 - **Key Capabilities**:
-  - Centralized custody registry at `~/.virtual-agent/registry.json` (`VIRTUAL_AGENT_HOME` overrides the root).
+  - `va --data-root <dir> list` reads `registry.json` from the selected directory. Without the flag, `va` uses an absolute `VIRTUAL_AGENT_HOME` or defaults to `~/.virtual-agent`.
   - Machine probing (`va find`) to detect installed agent harnesses (Claude, Cursor, Codex, OpenCode, Pi).
   - Built-in canonical presets (`va profile add <name> --preset <preset_id>` with presets: `codex`, `cursor`, `dsh`, `hermes`, `opencode`, `pi`).
   - Tamper-evident sealing: every sanctioned write seals `registry.json` (FNV-1a content hash in `registry.seal.json` + sealed copy `registry.sealed.json`); a side-channel edit is refused at load, rolled back, and archived as an `integrity-violation` snapshot. `va seal` blesses a reviewed file; `va check` diffs live bindings against `baseline.json` chains.
@@ -43,7 +43,7 @@ Technical reference for all thirteen repositories in the **Silverboom** ecosyste
 - **Integration Modes**:
   - *CLI*: `va list`, `va show <agent\|profile\|binding> <id>`, `va profile add`, `va set`, `va edit`, `va seal`, `va snapshots`, `va restore`, `va revert`, `va check`, `va run`, `va resolve`.
   - *Rust SDK*: Embed `virtual_agent::custody::Store` to programmatically manage profiles.
-  - *Sidecar*: `va serve` hosts an `a4aa.v1`-compatible JSON-RPC endpoint.
+  - *Sidecar*: `va serve --data-root <dir> --adapter-bin <path>` hosts an `a4aa.v1` JSON-RPC endpoint. The adapter flag overrides `runtime.adapter_program` in a trusted `--config` file.
 - **Configuration Schema** (registry document — `deny_unknown_fields`, camelCase):
   ```json
   {
@@ -110,7 +110,7 @@ Technical reference for all thirteen repositories in the **Silverboom** ecosyste
   - Fail-open execution: emission errors output `{}` with exit code 0 so agent sessions never crash from hook evaluation bugs.
   - Installation planner (`ahe::install::adapt`) generating user-home configuration artifacts for Claude Code, Devin, and OpenCode harnesses.
 - **Integration Modes**:
-  - *CLI*: `ahe run --program <path> --harness <agent> --event <kind> --state-dir <dir>` (plus `--session`, `--timeout-ms`, `--verdict`, `--scopes`, `--fail-closed`), and `ahe fire --binding <spec.json>` for compiled lifecycle bindings.
+  - *CLI*: `ahe run --program <path> --harness <agent> --event <kind> --state-dir <dir>` (plus `--session`, `--timeout-ms`, `--verdict`, `--scopes`, `--fail-closed`), and `ahe fire --binding <spec.json> [--config lifecycle.json]` for compiled lifecycle bindings.
   - *Rust SDK*: `ahe::dsl::Evaluator` for in-memory hook evaluation.
 
 ---
@@ -169,6 +169,7 @@ Technical reference for all thirteen repositories in the **Silverboom** ecosyste
   - Standardized exit codes: `0` (allow), `10` (warn), `20` (refuse), `2` (usage error).
 - **Integration Modes**:
   - *CLI*: `aor check <dispatch\|compact\|verify\|close\|toolcall> '<json>'`, `aor observe`, `aor verify-chain`, `aor records`, `aor sweep`, `aor serve`.
+  - *Storage*: Put `--data-dir <absolute-dir>` and `--config <file>` before the command, as in `aor --data-dir "$HOME/.agentops" --config settings.json serve`. Use the same options for `verify-chain` and `records`.
   - *Rust SDK*: Embed `aor::store::Store` and custom `Gate` implementations.
 
 ---
@@ -182,11 +183,11 @@ Technical reference for all thirteen repositories in the **Silverboom** ecosyste
 - **Key Capabilities**:
   - High-performance, zero-allocation forwarding core in Rust.
   - Dynamic routing from `routes.json` mapping model aliases (`fast-code`, `reasoning`) to upstream providers.
-  - Native integration with `Credential-Lease` via inherited file descriptors (`FAIRLINY_HANDOFF_FD`); scoped routes — `routes.json` carries a `credentialScopes` map and every `api-key`/`bearer` route names its `credentialScope`.
+  - `--handoff-fd` selects an inherited Unix descriptor carrying a `CredentialHandoff`. Each `api-key` or `bearer` route names a `credentialScope` in the `credentialScopes` map.
   - Real-time token consumption metering composed directly into response streams via `Metera`.
   - Prometheus/OpenMetrics exposition via the `metrics.exposition` method — returned as text over the sidecar channel for the host to mount; Fairliny opens no listener.
 - **Integration Modes**:
-  - *Sidecar*: `fairliny serve [--config routes.json] [--state-root DIR] [--no-meter]` — `fairliny.v1` NDJSON over stdin/stdout; the host owns any HTTP or metrics listener.
+  - *Sidecar*: `fairliny serve [--config routes.json] [--state-root DIR] [--no-meter] [--handoff-fd FD [--epoch-file FILE]]` speaks `fairliny.v1` NDJSON over stdin/stdout. The host owns any HTTP or metrics listener.
   - *Rust SDK*: Embed `fairliny_gateway::Router` directly into host applications.
 
 ---
@@ -203,8 +204,8 @@ Technical reference for all thirteen repositories in the **Silverboom** ecosyste
   - Strict tool collision prevention: server startup fails before anything serves if two services declare identical tool names.
   - Authenticated numeric-loopback HTTP boundary on a random port; per-caller ephemeral bearer tokens published through owner-only private discovery under the state root, reached through the per-caller `flr connector` stdio bridge.
 - **Integration Modes**:
-  - *Daemon*: `flr service start --config services.toml` or foreground `flr serve --config services.toml` (state root via `--home`/`FLR_HOME`); `flr service status|stop|reload` manage it.
-  - *Connector*: `flr connector --caller <provider>` for stdio wiring into Claude Desktop or Cursor.
+  - *Daemon*: Run `flr service start --config services.toml --home <dir>` or `flr serve --config services.toml --home <dir>`. Trusted launchers can pass `--approved-digest sha256:<lowercase hex>` for the executable on `serve`, `service start` and `service reload`.
+  - *Connector*: `flr connector --caller <provider> --home <dir>` uses the service's state directory. Pass the same `--home` to `service status`, `service stop` and `service reload`.
 
 ---
 
@@ -238,7 +239,7 @@ Technical reference for all thirteen repositories in the **Silverboom** ecosyste
   - Strict parser security: rejects duplicate JSON keys and payloads larger than 2.15 MB.
 - **Integration Modes**:
   - *Rust SDK*: `credential_lease::CredentialHandoff`/`CredentialLease` for minting and verifying leases.
-  - *IPC*: Inherited file descriptor handoff protocol (`FAIRLINY_HANDOFF_FD`).
+  - *IPC*: The host passes the inherited descriptor number to `fairliny serve --handoff-fd <fd>`, never the credential itself.
 
 ---
 
@@ -287,6 +288,6 @@ Technical reference for all thirteen repositories in the **Silverboom** ecosyste
 | `AHE` | Hook program generates invalid actions for target harness | Prints diagnostic to stderr; emits `{}` with exit code 0. | Inspect hook DSL typing; agent continues execution without crashing. |
 | `ACA` | Process loses lease lock on SQLite WAL database | Execution attempts abort cleanly; rolls back uncommitted steps. | Check for concurrent instances pointing to same SQLite database file. |
 | `AOR` | `HandoffIndex` missing required fields at compaction/dispatch | `handoff` gate evaluation returns `Refuse` (exit code 20). | Populate `conclusions`, `verified`, `files`, `decisions`, `risks` before advancing the workflow. |
-| `FL` | Handoff absent, lease expired, or epoch rotated | `chat.*` returns a component error (`credential_lease_unavailable`, `credential_lease_expired`, `credential_lease_revoked`); undeclared scope fails declaration with `credential_scope_unauthorized`. | Re-issue a fresh `CredentialHandoff` via `FAIRLINY_HANDOFF_FD`, restore the `FAIRLINY_EPOCH_FILE` epoch, or declare the scope in `credentialScopes`. |
+| `FL` | Handoff absent, lease expired, or epoch rotated | `chat.*` returns a component error (`credential_lease_unavailable`, `credential_lease_expired`, `credential_lease_revoked`); undeclared scope fails declaration with `credential_scope_unauthorized`. | Issue a fresh handoff on `--handoff-fd`, check that `--epoch-file` points to the owner's current epoch, and verify the route's `credentialScopes` entry. |
 | `FLR` | Two services declare identical tool names | Registrar refuses startup completely at boot. | Rename conflicting tools in `services.toml` to prevent ambiguous dispatch. |
 | `ACOP` | Redaction selector matches partial record on multi-record line | Conflicting line preserved untouched; warning emitted on stderr. | Refine regex selector or use `--delete` on full message block. |

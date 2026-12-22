@@ -144,7 +144,7 @@ Furthermore, autonomous loops without centralized accounting can burn thousands 
        ▼
 ┌─────────────────────────────────────────────────────────────────┐
 │                 Fairliny-Gateway (stdio sidecar)                │
-│  - Rebuilds the process-bound lease via FAIRLINY_HANDOFF_FD     │
+│  - Rebuilds the process-bound lease via --handoff-fd            │
 │  - Translates OpenAI / Anthropic / Gemini wire formats via A4MP │
 │  - Pipes token events to the Metera usage journal               │
 └──────────────────────────────┬──────────────────────────────────┘
@@ -184,12 +184,12 @@ Furthermore, autonomous loops without centralized accounting can burn thousands 
      ]
    }
    ```
-2. The `fairliny` sidecar launches with Metera accounting enabled through the custody spawn in step 1 below — `FAIRLINY_CONFIG` and `FAIRLINY_STATE_ROOT` are passed to the child as environment values (metering is on by default; `FAIRLINY_STATE_ROOT` must resolve to an absolute base or the process refuses to start, and `--no-meter` is the only way to serve unmetered). Build the sidecar binary from the matching Fairliny-Gateway revision — the upstream `nightly` head at commit `207a9a5f503c028b17caab6c2f68e1cd2113cd36`, whose scoped-lease resolver enforces the `credentialScopes` authorizations above and whose committed lockfile resolves `credential-lease 0.3.0` while pinning the `wasmi 2.0.0` the metering path transitively requires — with `cargo build --release --locked`: wasmi 2.0.0 is yanked upstream, so a fresh resolution cannot select it while a locked build reuses the pinned entry. The same yank is why the host snippet below declares no `fairliny-gateway` dependency and carries the two small contract types itself.
+2. Build Fairliny-Gateway with `cargo build --release --locked` from a checkout that supports `--handoff-fd` and `--epoch-file`. The lockfile pins the metering dependency `wasmi 2.0.0`, which a fresh resolution cannot select. The host below passes the routing file with `--config` and the journal directory with `--state-root`. Metering is enabled by default. Pass `--no-meter` only if you want to skip the journal.
 
 ### Step-by-Step Commands & Verification
 
 1. **Issue an Ephemeral Credential Lease over the Inherited Descriptor**:
-   Using the `credential-lease` API, the parent host mints a fresh, process-bound lease and projects it into a `CredentialHandoff` document — secret bytes come straight out of custody (the `credential-lease-keychain` backend), the document carries the lease's duration bound and epoch, and the `epoch` pins the lease to the custody owner's active epoch (`FAIRLINY_EPOCH_FILE` is the file the owner rewrites to revoke). The document's `credentialId`s are exactly what `credentialScopes` authorizes — canonical UUIDs on both sides:
+   The parent host mints a process-bound lease with `credential-lease` and projects it into a `CredentialHandoff`. Custody supplies the secret bytes through `credential-lease-keychain`. The document carries a duration bound and the active epoch. The owner rewrites the file selected by `--epoch-file` to revoke leases. Each `credentialId` must match a canonical UUID authorized by `credentialScopes`:
    ```rust
    // In the custody-owning host — mint the lease and project its handoff.
    // The host declares no fairliny-gateway dependency: published
@@ -363,11 +363,11 @@ Furthermore, autonomous loops without centralized accounting can burn thousands 
        credentials,
        Duration::from_secs(1800),                 // the duration bound the mint stamps
        epoch,                                     // the live epoch read from the owner's file
-       epoch_source,                              // same file FAIRLINY_EPOCH_FILE names
+       epoch_source,                              // same file as --epoch-file
    )?;
    let document = lease.handoff_projection()?.to_json()?; // secret-bearing bytes — never a file, arg or env value
    ```
-   The document then crosses to the sidecar on one inherited read-only descriptor whose number `FAIRLINY_HANDOFF_FD` names (descriptor numbers below 3 are refused — a missing or misspelled setup can never fall back to reading stdin). `routes.json` must already exist: `fairliny serve` reads `FAIRLINY_CONFIG` once at startup, and `Command::new` resolves `PATH` entries but never shell aliases, so the spawn names the built executable by its real path:
+   Pass only the inherited read descriptor number with `--handoff-fd`. Values below 3 are refused, so the gateway cannot accidentally read a handoff from stdin. Create `routes.json` first: `fairliny serve` reads the `--config` file once at startup. `Command::new` does not resolve shell aliases, so use the built executable's path:
    ```rust
    // The host hands the document's read end to the child as descriptor 3
    // — a one-way pipe, never a disk file:
@@ -377,9 +377,9 @@ Furthermore, autonomous loops without centralized accounting can burn thousands 
    use std::process::{Command, Stdio};
 
    let fairliny_bin = "/abs/path/to/Fairliny-Gateway/target/release/fairliny";
-   // The absolute path of the file Setup created — ~/.fairliny/routes.json:
-   let routes_path = PathBuf::from(env!("HOME")).join(".fairliny/routes.json");
-   let state_root = PathBuf::from(env!("HOME")).join(".fairliny");
+   let home = std::env::var_os("HOME").ok_or_else(|| std::io::Error::other("missing HOME"))?;
+   let state_root = PathBuf::from(home).join(".fairliny");
+   let routes_path = state_root.join("routes.json");
 
    let (read_end, mut write_end) = std::io::pipe()?;
    write_end.write_all(document.expose_bytes())?;
@@ -388,10 +388,10 @@ Furthermore, autonomous loops without centralized accounting can burn thousands 
    let mut child = unsafe {
        Command::new(fairliny_bin)
            .arg("serve")
-           .env("FAIRLINY_CONFIG", &routes_path)
-           .env("FAIRLINY_STATE_ROOT", &state_root)
-           .env("FAIRLINY_HANDOFF_FD", "3")
-           .env("FAIRLINY_EPOCH_FILE", &epoch_file)
+           .arg("--config").arg(&routes_path)
+           .arg("--state-root").arg(&state_root)
+           .args(["--handoff-fd", "3"])
+           .arg("--epoch-file").arg(&epoch_file)
            // The raw enrollment key never crosses to the child — the
            // secret reaches the gateway only through the handoff
            // descriptor:
@@ -471,7 +471,7 @@ Furthermore, autonomous loops without centralized accounting can burn thousands 
 ### Troubleshooting
 - **Error replies `credential_lease_expired` / `credential_lease_revoked`**:
   *Cause*: The lease's absolute deadline passed, or the custody owner's active epoch no longer matches the epoch the lease was minted under (a rotated or empty epoch file reads as no active epoch).
-  *Solution*: Re-issue a fresh lease from the parent supervisor via `Credential-Lease`; confirm `FAIRLINY_EPOCH_FILE` points at the file the custody owner actually rotates.
+  *Solution*: Issue a fresh lease from the parent supervisor via `Credential-Lease`. Check that `--epoch-file` points to the file the custody owner actually rotates.
 - **Startup refuses a route with `credential_scope_unauthorized`**:
   *Cause*: An `api-key`/`bearer` route is missing `credentialScope`, or the scope is not authorized by the `credentialScopes` table.
   *Solution*: Declare `credentialScope` on the route and authorize it in `credentialScopes` with the `credentialId`s the handoff will carry.
@@ -546,7 +546,9 @@ When orchestrating multi-agent collaboration (e.g. Architect $\rightarrow$ Imple
 2. **Apply the Gate Verdict Before the Transition Commits**:
    Before starting the claimed command, the host evaluates the `dispatch` event against the registered gates — the `dispatch` gate wants the complete contract (`completion_channel`, `write_paths`, `acceptance`, `notification`), the `handoff` gate a durable `HandoffIndex` (inline `handoff_index` or a verified `handoff_ref`/`handoff_sha256`) standing behind the dispatch, and the `resource` gate a shared-resource manifest to conflict-check (`manifest` inline TOML or `manifest_path`); `aor` exits `0` (Allow), `10` (Warn) or `20` (Refuse):
    ```sh
-   aor check dispatch '{"task":"doc_audit","author":"worker-1","completion_channel":"worker-1.done","write_paths":["docs/"],"acceptance":"docs match code","notification":"on_complete","manifest":"[[resource]]\nname = \"docs\"\nkind = \"path\"\nexclusive = true","resources":["docs"],"active_leases":[],"handoff_index":{"conclusions":["api docs match code"],"verified":["cargo test passed"],"files":[{"path":"docs/index.md","status":"modified"}],"decisions":["d-014"],"risks":["flr examples unverified"]}}'
+   gate_dir=$(mktemp -d "$HOME/agentops-demo.XXXXXXXX") || exit 1
+   printf '%s\n' '{"storage":{"database":"agentops.db"}}' > "$gate_dir/config.json"
+   aor --data-dir "$gate_dir" --config "$gate_dir/config.json" check dispatch '{"task":"doc_audit","author":"worker-1","completion_channel":"worker-1.done","write_paths":["docs/"],"acceptance":"docs match code","notification":"on_complete","manifest":"[[resource]]\nname = \"docs\"\nkind = \"path\"\nexclusive = true","resources":["docs"],"active_leases":[],"handoff_index":{"conclusions":["api docs match code"],"verified":["cargo test passed"],"files":[{"path":"docs/index.md","status":"modified"}],"decisions":["d-014"],"risks":["flr examples unverified"]}}'
    ```
    ```
    [dispatch] (info) dispatch contract complete
@@ -569,7 +571,7 @@ When orchestrating multi-agent collaboration (e.g. Architect $\rightarrow$ Imple
    ```
    The host runs the effect on its own execution boundary. When the Implementer claims completion, the host runs the `verify` gate *before* sending the completing transition — and the verdict decides which branch follows. The gate reads `detail.command`, the verification command the worker actually ran: a missing `command` is only a `Warn` (exit `10`), an empty one a `High` refusal, and neither reaches `Allow`. A reproducible refusal is an empty `command`:
    ```sh
-   aor check verify '{"task":"doc_audit","command":""}'
+   aor --data-dir "$gate_dir" --config "$gate_dir/config.json" check verify '{"task":"doc_audit","command":""}'
    ```
    ```
    [verify] (HIGH) [verify.command_empty] verify event has an empty command — no substantive check
@@ -591,7 +593,7 @@ When orchestrating multi-agent collaboration (e.g. Architect $\rightarrow$ Imple
    else
      result=fail
    fi
-   aor check verify "$(jq -nc --arg h "$tested_head" --arg r "$result" \
+   aor --data-dir "$gate_dir" --config "$gate_dir/config.json" check verify "$(jq -nc --arg h "$tested_head" --arg r "$result" \
      '{task:"doc_audit",command:"npx playwright test -g \"directory lists all thirteen matrix projects across three layers\"",head_sha:$h,result:$r}')"
    gate_status=$?
    ```
@@ -610,18 +612,18 @@ When orchestrating multi-agent collaboration (e.g. Architect $\rightarrow$ Imple
    The settlement is exactly one reducer step — the next `snapshot` reports `sequence` 4, one past the pair that proved the refusal never moved the run.
 
 3. **Verify the Integrity Chain**:
-   Every state transition and gate decision is logged into an append-only SQLite observation table chained by SHA-256 hashes in `$AGENTOPS_HOME/agentops.db` (or `~/.agentops`):
+   Verify the SHA-256 chain in the same SQLite observation store used for the gate checks (`agentops.db` under the selected data directory):
    ```sh
-   aor verify-chain
+   aor --data-dir "$gate_dir" --config "$gate_dir/config.json" verify-chain
    ```
-   *Expected Output*:
+   *Example output* (counts depend on the observations in the store):
    ```
    checked=48 legacy=0 archived=0 broken_at=none
    ```
 
 ### Troubleshooting
 - **State Machine Stalled**:
-  Check `aor records --limit 5` to inspect which gate refused the transition and read the exact refusal reasons in the gate report.
+  Run `aor --data-dir "$gate_dir" --config "$gate_dir/config.json" records --limit 5` to inspect the last gate decisions and refusal reasons.
 
 ---
 
@@ -662,7 +664,7 @@ However:
 ```
 
 ### Setup & Configuration
-Create a declarative tool manifest in `services.toml` (the state root is `--home`, `FLR_HOME`, or the platform user-data directory — the config file itself can live anywhere). Each backend child must speak the declared bounded framed protocol — one `{"protocol","id","workflowId","method":"execute","args":[invoke argv with {request} substituted]}` request per stdin line, one matching `{"protocol","id","workflowId","ok","result"}` reply per stdout line. Front ordinary MCP stdio servers (such as `npx @modelcontextprotocol/server-github`) with a host-supplied framed-protocol adapter, or use `flr-stub-backend` (built alongside `flr`) for a quick local smoke run:
+Create `services.toml` anywhere. The service and its connectors share a state directory selected by `--home`, independent of the manifest path. Each backend must read one `{"protocol","id","workflowId","method":"execute","args":[invoke argv with {request} substituted]}` frame per stdin line and write one matching `{"protocol","id","workflowId","ok","result"}` reply per stdout line. Use a framed-protocol adapter for ordinary MCP stdio servers, or use `flr-stub-backend` (built alongside `flr`) for a smoke test:
 
 ```toml
 [server]
@@ -674,10 +676,9 @@ name = "git_tools"
 callers = ["antigravity", "claude-code", "cursor"]
 [service.backend]
 program = "flr-stub-backend"
-args = []
+args = ["--stub-dir", "./git-stub", "--marker", "git_tools"]
 protocol = "flr.stdio.v1"
 invoke = ["echo", "{request}"]
-env = { FLR_STUB_MARKER = "git_tools" }
 
 [[service.tools]]
 name = "git_status"
@@ -689,27 +690,27 @@ name = "local_ops"
 callers = ["antigravity", "claude-code", "cursor"]
 [service.backend]
 program = "flr-stub-backend"
-args = []
+args = ["--stub-dir", "./local-stub", "--marker", "local_ops"]
 protocol = "flr.stdio.v1"
 invoke = ["echo", "{request}"]
-env = { FLR_STUB_MARKER = "local_ops" }
 
 [[service.tools]]
 name = "inspect_db"
 description = "Inspect database"
 input_schema_json = '{"type":"object","additionalProperties":false,"properties":{}}'
 ```
-Each registration's `env` sets a distinct `FLR_STUB_MARKER`, so the stub's echo reply proves which backend pool actually answered a routed call. `flr` spawns `program` through the inherited environment like any child command, so a bare `flr-stub-backend` must resolve on `PATH` when the service starts — either export the build output directory first (`export PATH="/abs/path/to/Fairliny-Registrar/target/release:$PATH"`) or configure a path directly (`program = "./target/release/flr-stub-backend"` resolves against `flr`'s working directory; an absolute path works from anywhere). For production backends, point `program` at your own framed-protocol adapter (`presets/subagents.toml` shows the reference registration shape).
+Each registration passes a distinct `--marker` after `--stub-dir`. The echo reply identifies the backend that handled the call. Put `flr-stub-backend` on `PATH` before starting `flr`, or set `program` to the executable's absolute path. For production, replace the stub and its arguments with your framed-protocol adapter (see `presets/subagents.toml`).
 
 ### Step-by-Step Commands & Verification
 
 1. **Start the Registrar Daemon**:
    ```sh
-   flr serve --config services.toml          # foreground
+   flr serve --config services.toml --home "$HOME/.flr-demo"  # foreground
    # or detached:
-   flr service start --config services.toml
-   flr service status                        # {"service":"flr","state":"running"}
+   flr service start --config services.toml --home "$HOME/.flr-demo"
+   flr service status --home "$HOME/.flr-demo"  # {"service":"flr","state":"running"}
    ```
+   For a managed launch, pass `--approved-digest sha256:<lowercase hex>` to `serve`, `service start` or `service reload`. The trusted launcher approves the executable, not the manifest. Direct developer launches can omit this option.
    If two services register a tool with the same name, `flr` aborts immediately — collisions are a startup error before anything serves:
    ```
    Error: Tool name collision detected: 'execute_query' declared by both 'postgres' and 'sqlite'.
@@ -719,19 +720,19 @@ Each registration's `env` sets a distinct `FLR_STUB_MARKER`, so the stub's echo 
 2. **Connect Each Admitted Caller Through Its Connector**:
    The HTTP boundary binds numeric loopback on a random port and authenticates each caller with a fresh per-generation bearer token published through owner-only private discovery under the state root — there is no static token to copy into a client config. An MCP client listed in the services' `callers` allowlist instead attaches a stdio connector that resolves the token itself:
    ```sh
-   flr connector --caller claude-code
+   flr connector --caller claude-code --home "$HOME/.flr-demo"
    ```
    In Claude Code, register the connector as a stdio MCP server — either with `claude mcp add` (which writes the project-scoped `.mcp.json` for you):
    ```sh
-   claude mcp add --transport stdio --scope project silverboom-hub -- flr connector --caller claude-code
+   claude mcp add --transport stdio --scope project silverboom-hub -- flr connector --caller claude-code --home "$HOME/.flr-demo"
    ```
-   or by writing `.mcp.json` in the project root directly:
+   Or write `.mcp.json` in the project root. Replace `/absolute/path/to/.flr-demo` in both client examples with the absolute directory used above. JSON arguments are not expanded by a shell:
    ```json
    {
      "mcpServers": {
        "silverboom-hub": {
          "command": "flr",
-         "args": ["connector", "--caller", "claude-code"]
+         "args": ["connector", "--caller", "claude-code", "--home", "/absolute/path/to/.flr-demo"]
        }
      }
    }
@@ -742,7 +743,7 @@ Each registration's `env` sets a distinct `FLR_STUB_MARKER`, so the stub's echo 
      "mcpServers": {
        "silverboom-hub": {
          "command": "flr",
-         "args": ["connector", "--caller", "cursor"]
+         "args": ["connector", "--caller", "cursor", "--home", "/absolute/path/to/.flr-demo"]
        }
      }
    }
@@ -751,7 +752,7 @@ Each registration's `env` sets a distinct `FLR_STUB_MARKER`, so the stub's echo 
    The client's MCP client speaks ordinary stdio JSON-RPC to the connector, which authenticates to the loopback service with that caller's published token. All tools from both `git_tools` and `local_ops` are now served through a single connection pool, and `tools/search` (BM25 + trigram semantic rerank) can project only the matching subset into the agent's context.
 
 3. **Dispatch a Tool Call**:
-   After `initialize`, a `tools/call` routes to the owning registration's backend and returns its reply — the stub echoes the call envelope plus its `FLR_STUB_MARKER` inside `structuredContent`:
+   After `initialize`, `tools/call` routes to the owning registration. The stub echoes the call envelope and its `--marker` value inside `structuredContent`:
    ```json
    {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"demo","version":"0.0.0"}}}
    {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"git_status","arguments":{}}}
@@ -762,7 +763,7 @@ Each registration's `env` sets a distinct `FLR_STUB_MARKER`, so the stub's echo 
 
 ### Troubleshooting
 - **Caller refused before the first frame**:
-  Ensure the caller's provider id appears in at least one service's `callers` list — a caller absent from every `callers` list is refused on connect. Re-run `flr service reload --config services.toml` after editing the allowlist, and point the connector at the same state root (`FLR_HOME`) as the service.
+  Check that the provider ID given to `--caller` appears in a service's `callers` list. After changing the list, run `flr service reload --config services.toml --home "$HOME/.flr-demo"` and give the connector the same `--home`.
 
 ---
 
@@ -853,7 +854,7 @@ Developers switch roles constantly: one moment coding a security-critical Rust c
 
 ### Troubleshooting
 - **Registry rolled back after a manual edit**:
-  An out-of-band edit to `registry.json` is refused at load: the sealed copy is restored and the tampered bytes land in an `integrity-violation` snapshot (`va snapshots` lists it). If the edit was intentional, re-apply it through `va edit` — or re-apply it externally and then run `va seal` to bless the reviewed file as the new trusted baseline. `va check` serves a different purpose: it diffs live bindings against the declared chains in `baseline.json` (and `probator_bindings` against the Probator registry), exiting non-zero on drift.
+  If `registry.json` changes outside `va`, the next load restores the sealed copy and archives the edited bytes in an `integrity-violation` snapshot. Inspect `va snapshots`, then use `va edit` or reapply and review the changes before running `va seal`. `va check` compares bindings against `baseline.json`, including any explicitly configured `external_registries`, and exits non-zero on drift.
 
 ---
 
@@ -904,7 +905,7 @@ Autonomous agents running lengthy test suites or overnight refactorings need hum
    EOF
 
    # Register the binding in Virtual-Agent custody
-   va set binding mobile-ops --file /tmp/mobile-ops-binding.json
+   va --data-root "$HOME/.virtual-agent" set binding mobile-ops --file /tmp/mobile-ops-binding.json
    ```
 
 2. **Embed and Run the Telegram Bridge**:
@@ -957,8 +958,11 @@ Autonomous agents running lengthy test suites or overnight refactorings need hum
 
    impl VaRelay {
        fn spawn() -> anyhow::Result<Self> {
+           let home = std::env::var_os("HOME").ok_or_else(|| anyhow::anyhow!("missing HOME"))?;
            let mut child = Command::new("va")
                .arg("serve")
+               .arg("--data-root").arg(PathBuf::from(home).join(".virtual-agent"))
+               .args(["--adapter-bin", "a4aa"])
                // The bot credential stays with the custody port — the
                // inherited environment must not carry it into the agent
                // tree this child supervises.
@@ -1351,7 +1355,7 @@ Autonomous agents running lengthy test suites or overnight refactorings need hum
        }
    }
    ```
-   Build and launch your runner binary — the bot token reaches custody through whatever channel the host's `CustodyPort` answers (the walkthrough's environment variable here), and `va` must resolve on `PATH` for the relay's spawn:
+   Build and launch the runner. The host's `CustodyPort` reads the bot token. The relay uses the same `--data-root` as the binding command and selects `a4aa` with `--adapter-bin`. Put both `va` and `a4aa` on `PATH`, or pass their absolute paths:
    ```sh
    # In the host crate's manifest: a4mc = "0.1", a4mc-telegram = "0.1",
    # serde_json = "1", anyhow = "1" — then:

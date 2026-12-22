@@ -69,7 +69,7 @@ Technical reference for the command-line interfaces, wire/sidecar protocols, Rus
 
 ### 5. `aor` — AgentOps-Runtime Process Gate Evaluator
 - **Binary Location**: `AgentOps-Runtime/crates/aor-runtime/src/bin/aor.rs`
-- **Purpose**: Development process gate enforcement, observations, and audit chains. Data home: `$AGENTOPS_HOME`, else `~/.agentops` (`agentops.db` + `artifacts/`); storage knobs live in `$AGENTOPS_HOME/config.json`.
+- **Purpose**: Development process gate enforcement, observations, and audit chains. Put launch options before the command: `aor --data-dir <absolute-dir> --config <file> serve`. The data directory defaults to `~/.agentops`. Its `config.json` is optional, but a file explicitly selected with `--config` must exist. `storage.database` defaults to `agentops.db` and resolves relative to the data directory unless absolute.
 - **Commands**:
   | Subcommand | Description | Key Flags |
   |---|---|---|
@@ -113,7 +113,7 @@ Technical reference for the command-line interfaces, wire/sidecar protocols, Rus
 - **Commands**:
   | Subcommand | Description | Key Flags |
   |---|---|---|
-  | `serve` | Launch the NDJSON model gateway sidecar on stdio | `--config <routes.json>` (`FAIRLINY_CONFIG`), `--state-root <dir>` (`FAIRLINY_STATE_ROOT`), `--no-meter` |
+  | `serve` | Launch the NDJSON model gateway sidecar on stdio | `--config <routes.json>`, `--state-root <dir>`, `--no-meter`, `--handoff-fd <fd>`, `--epoch-file <file>` |
 
 ---
 
@@ -123,9 +123,10 @@ Technical reference for the command-line interfaces, wire/sidecar protocols, Rus
 - **Commands**:
   | Subcommand | Description | Key Flags |
   |---|---|---|
-  | `serve` | Launch the MCP dispatcher in the foreground | `--config <services.toml>`, `--home <dir>` |
-  | `service` | Manage the detached service lifecycle | `start --config <file>`, `status`, `stop`, `reload --config <file>` |
-  | `connector` | Stdio bridge from an admitted caller to the loopback service | `--caller <provider_id>` |
+  | `serve` | Launch the MCP dispatcher in the foreground | `--config <services.toml>`, `[--home <dir>]`, `[--approved-digest <digest>]` |
+  | `service` | Manage the detached service | `start` and `reload` take the same options as `serve`; `status` and `stop` accept `[--home <dir>]` |
+  | `connector` | Stdio bridge from an admitted caller to the loopback service | `--caller <provider_id>`, `[--home <dir>]` |
+- A trusted launcher may supply the approved digest of the `flr` executable as `sha256:<lowercase hex>`. It does not hash `services.toml`. A mismatch rejects a reload before stopping the active service.
 - The repository also ships `flr-stub-backend`, a framed-protocol test child used by `tests/serve.rs` and as a smoke backend for `presets/`.
 
 ---
@@ -137,17 +138,18 @@ Technical reference for the command-line interfaces, wire/sidecar protocols, Rus
   | Subcommand | Description | Key Flags |
   |---|---|---|
   | `run` | Execute a hook program for a single event | `--program <path>`, `--harness <agent>`, `--event <kind>`, `--state-dir <dir>` (all required); `[--session <id>]`, `[--timeout-ms <n>]`, `[--verdict <path>]`, `[--scopes <s>]`, `[--fail-closed]` |
-  | `fire` | Fire a compiled lifecycle binding against a stdin payload | `--binding <path>.json`, `[--session <id>]`, `[--state-dir <dir>]` |
+  | `fire` | Fire a compiled lifecycle binding against a stdin payload | `--binding <path>.json`, `[--config <lifecycle.json>]`, `[--session <id>]`, `[--state-dir <dir>]` |
+- `ahe fire --binding binding.json --config lifecycle.json < event.json` reads host settings such as `{"retention":{"session_ttl_secs":2592000}}` separately from the binding.
 
 ---
 
 ### 10. `va` — Virtual Agent Custody CLI
 - **Binary Location**: `Virtual-Agent/src/bin/va.rs`
-- **Purpose**: Profile custody, machine discovery, tamper-evident sealing, and the `a4aa.v1` session facade. Data root: `$VIRTUAL_AGENT_HOME`, else `~/.virtual-agent`.
+- **Purpose**: Profile custody, machine discovery, tamper-evident sealing, and the `a4aa.v1` session facade. All commands accept `--data-root <dir>` before or after the verb. Keep the same root for registry writes and `serve`.
 - **Commands**:
   | Subcommand | Description | Key Flags |
   |---|---|---|
-  | `init` | Initialize the custody directory | *(root via `VIRTUAL_AGENT_HOME`)* |
+  | `init` | Initialize the custody directory | `--data-root <dir>` |
   | `list` | List registry entries | `[agents\|profiles\|bindings]` (default `profiles`) |
   | `find` | Probe local machine for installed agents | `--json` |
   | `show` | Inspect one registry entry | `<agent\|profile\|binding> <id>` |
@@ -162,9 +164,10 @@ Technical reference for the command-line interfaces, wire/sidecar protocols, Rus
   | `restore <snapshot>` | Roll back to a captured version | *(none)* |
   | `revert` | Undo the most recent change | *(none)* |
   | `seal` | Bless the reviewed file as the trusted baseline (edits outside `va` are refused and rolled back) | *(no `--force`; run it to seal deliberate out-of-band edits you have reviewed)* |
-  | `check` | Diff live bindings against the `baseline.json` chain table (plus `probator_bindings` against the Probator registry); exits non-zero on drift | *(none)* |
+  | `check` | Compare bindings with `baseline.json`, including any explicit `external_registries` paths; exit non-zero on drift | *(none)* |
   | `run` / `resolve` | Delegate to `awp run` / `awp resolve` against the custody registry | `<profile\|binding> [extra awp args...]` |
-  | `serve` | Run the `a4aa.v1`-compatible session facade | `--data-root <dir>` |
+  | `serve` | Run the `a4aa.v1`-compatible session facade | `--data-root <dir>`, `--adapter-bin <path>`, `--config <file>` |
+- `va serve --adapter-bin /opt/bin/a4aa` overrides the adapter in trusted launch JSON (`--config`, e.g. `{"runtime":{"adapter_program":"/opt/bin/a4aa"}}`). Registry documents and session requests cannot select the executable.
 - Every sanctioned write (`save`, `va edit`, `va seal`) reseals `registry.json` and `baseline.json`; a side-channel edit is refused at load, restored from `registry.sealed.json`, and archived as an `integrity-violation` snapshot.
 
 ---
@@ -207,7 +210,7 @@ Technical reference for the command-line interfaces, wire/sidecar protocols, Rus
 ---
 
 ### 4. `fairliny serve` — Model Gateway Protocol
-- **Transport**: line-delimited JSON over stdio. One `{"id":N,"method":...,"params":{}}` request per stdin line; replies are `{"id":N,"result":{...}}` or `{"id":N,"error":"..."}`; a malformed, oversized or non-UTF-8 line answers `id: null` and the loop continues. `fairliny serve` composes — it does not listen; the host owns all sockets, the custody channel (`FAIRLINY_HANDOFF_FD`) and the epoch file (`FAIRLINY_EPOCH_FILE`).
+- **Transport**: line-delimited JSON over stdio. Each line carries one `{"id":N,"method":...,"params":{}}` request. Replies contain `{"id":N,"result":{...}}` or `{"id":N,"error":"..."}`. A malformed, oversized or non-UTF-8 line gets `id: null` and the loop continues. The host owns all sockets, the custody channel (`--handoff-fd`) and the epoch file (`--epoch-file`).
 - **Methods**: `models.list`, `chat.complete`, `chat.stream`, `chat.cancel`, `metrics.exposition`.
 - Chat params are `{dialect, body, agent?}` over three wire dialects (`openai-chat-completions`, `openai-responses`, `anthropic-messages`); the body's `model` field is the outward route name:
   ```json
@@ -221,7 +224,7 @@ Technical reference for the command-line interfaces, wire/sidecar protocols, Rus
 
 ### 5. `flr` — MCP Union Catalog Protocol
 - **Transport**: MCP JSON-RPC over the `flr connector` stdio bridge, or authenticated loopback HTTP at `http://127.0.0.1:<random port>/mcp`.
-- **Authentication**: each admitted caller gets a fresh per-generation bearer token published through owner-only private discovery under the state root (`--home` / `FLR_HOME` / platform user-data dir); the connector reads it and bridges the caller's stdio frames. Tokens are per-caller and never logged — there is no static `auth_token` in `services.toml`.
+- **Authentication**: Each admitted caller gets a new bearer token for each service generation. The connector reads it from owner-only discovery under `--home` (default: the platform user-data directory) and bridges the caller's stdio frames. Tokens are never logged or stored in `services.toml`.
 - **Methods**: `initialize`, `ping`, `tools/list`, `tools/search`, `tools/call`, plus `notifications/cancelled`.
   - `tools/list` returns the union catalog in declaration order; a `[server] projection = "top_k"` deployment additionally accepts `{"query", "limit"}` on `tools/list` and returns only the ranked schemas.
   - `tools/search` scores the catalog with Okapi BM25 plus a character-trigram semantic pass (`{"query":"...", "limit":5}` → `{query, limit, total, semanticRerank, tools, matches}`; default 10, max 100).
@@ -275,10 +278,9 @@ callers = ["antigravity", "claude-code", "cursor"]
 control = ["github_cancel"]           # optional: tool names reserved to the control channel
 [service.backend]
 program = "flr-stub-backend"          # a real backend is a host-supplied framed-protocol adapter
-args = []
+args = ["--stub-dir", "./github-stub", "--marker", "github"]
 protocol = "flr.stdio.v1"             # the child program's framed protocol label
 invoke = ["echo", "{request}"]        # argv template; {request} = the serialized call envelope
-env = { FLR_STUB_MARKER = "github" }  # overrides on the inherited env
 
 [[service.tools]]
 name = "github_list_repos"
@@ -295,9 +297,9 @@ input_schema_json = '{"type":"object","additionalProperties":false,"properties":
 - The backend child speaks the bounded newline-framed protocol declared by `protocol`; `{request}` in `invoke` is substituted with the serialized call envelope. Children inherit the real environment plus `env` overrides.
 - `program` is spawned through the inherited environment, so a bare `flr-stub-backend` must resolve on `PATH` when `flr` starts — export the build output directory (`export PATH="$PWD/target/release:$PATH"`) or configure a path (`program = "./target/release/flr-stub-backend"` resolves against `flr`'s working directory; an absolute path works from anywhere).
 - Bearer tokens are not configured here: each admitted caller's token is minted per service generation and published through owner-only discovery; `flr connector --caller <id>` resolves it.
-- Smoke run over the manifest above: with `flr serve --config services.toml` (or `flr service start`) running, attach a connector as the stdio MCP server for an admitted caller and `tools/call` routes to the echo backend — `github_list_repos` comes back with the call envelope inside `structuredContent`, `marker` proving which backend pool answered:
+- In one terminal run `flr serve --config services.toml --home "$HOME/.flr-demo"`. In another, start the connector below. After initialization, `github_list_repos` echoes the call envelope in `structuredContent` with the backend marker:
   ```sh
-  flr connector --caller claude-code
+  flr connector --caller claude-code --home "$HOME/.flr-demo"
   ```
   ```json
   {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"demo","version":"0.0.0"}}}
@@ -324,7 +326,7 @@ The serialized handoff document (a closed, secret-bearing JSON object bounded by
   ]
 }
 ```
-The parser is closed-schema and typed: duplicate keys, unknown fields and oversized payloads are refused before any credential material is read — but validation stops at structure and field values, so an edit that preserves both still parses. `epoch` pins the lease to the custody owner's active epoch — rotating the epoch source revokes every outstanding lease at once. The receiver stamps its own deadline from `leaseDurationSeconds` on rebuild, so a verbatim copy of a valid document still rebuilds while the epoch stays live and its credentials unexpired. `FAIRLINY_HANDOFF_FD` narrows delivery — the bytes never touch a file, argument or environment value — without preventing a process that reads them from copying them; the binding controls are the scope table, the stamped deadline and epoch revocation, not the document invalidating itself.
+The parser rejects duplicate keys, unknown fields and oversized payloads. It cannot detect a copy or an edit that still meets the schema and field constraints. The receiver sets its own deadline from `leaseDurationSeconds`, so a copy can still work while the credentials and epoch remain valid. `--handoff-fd` keeps credential bytes out of files, arguments and environment variables, but a reader can copy them. Enforce the scope table and deadline, and rotate the shared epoch to revoke all leases and copies at once.
 
 ### 3. `routes.json` (`Fairliny-Gateway`)
 ```json
@@ -360,18 +362,22 @@ The parser is closed-schema and typed: duplicate keys, unknown fields and oversi
 
 ---
 
-## Part 5: Complete Environment Variable Matrix
+## Part 5: Launch Options and Environment Defaults
+
+| CLI | Launch option | Behavior when omitted |
+|---|---|---|
+| `fairliny serve` | `--config routes.json` | No route file is loaded. |
+| `fairliny serve` | `--state-root <dir>` | Use `~/.fairliny`, then `fairliny` under `XDG_STATE_HOME` or `LOCALAPPDATA`. Without an absolute default, supply a root or use `--no-meter` to skip the journal. |
+| `fairliny serve` | `--handoff-fd <fd>` | No lease handoff. Pass an inherited Unix descriptor numbered 3 or higher, not the document. |
+| `fairliny serve` | `--epoch-file <file>` | Use `custody.epoch_file` in the routes file. Either source requires a handoff. With neither, the minted epoch has no rotation channel. |
+| `flr` | `--home <dir>` | Use the platform user-data directory. The service and connector must share a root. |
+| `va` | `--data-root <dir>` | Use an absolute `VIRTUAL_AGENT_HOME`, otherwise `.virtual-agent` under an absolute `HOME` or `USERPROFILE`. |
+| `va serve` | `--adapter-bin <path>` | Use `runtime.adapter_program` from `--config`, then `A4AA_BIN`, then `a4aa` on `PATH`. |
+| `aor` | `--data-dir <absolute-dir>` and `--config <file>` | Use `.agentops` under an absolute `HOME` or `USERPROFILE` and the optional `config.json` there. |
+| `ahe fire` | `--config <file>` | Use the built-in lifecycle settings. |
 
 | Environment Variable | Affected Crate | Default Value | Description |
 |---|---|---|---|
-| `AGENTOPS_HOME` | `aor` | `~/.agentops` | Root storage directory for AOR SQLite databases (`agentops.db`), artifacts and `config.json` storage knobs. |
-| `FAIRLINY_CONFIG` | `fairliny` | *(None)* | Path to the routes configuration file (`routes.json`). |
-| `FAIRLINY_STATE_ROOT` | `fairliny` | `~/.fairliny`, else `fairliny` under `XDG_STATE_HOME`/`LOCALAPPDATA` | Working root for Fairliny metering journals. Must resolve to an absolute base — the process refuses to start metered otherwise. |
-| `FAIRLINY_HANDOFF_FD` | `fairliny` | *(None)* | Inherited file descriptor carrying the `CredentialHandoff` payload from the parent (unix). |
-| `FAIRLINY_EPOCH_FILE` | `fairliny` | *(None)* | File the custody owner rewrites on epoch rotation to revoke leases; without it the lease runs against its minted epoch with no revocation channel. |
-| `FLR_HOME` | `flr` | Platform user-data dir: `~/Library/Application Support/flr` (macOS), `%APPDATA%`/`%LOCALAPPDATA%/flr` (Windows), `$XDG_DATA_HOME/flr` or `~/.local/share/flr` (Linux) | State directory for Fairliny-Registrar service lifecycle, discovery publications and bearer token state. |
-| `VIRTUAL_AGENT_HOME` | `va` | `~/.virtual-agent` | Storage directory for `registry.json`, `registry.seal.json`, `registry.sealed.json`, `baseline.json` and snapshots. |
-| `PROBATOR_HOME` | `va` | `~/.probator` | Probator registry root consulted by `va check` for `probator_bindings` chain drift. |
 | `DSH_HOME` | `a4aa-dsh` | `~/.dsh` | Home directory for DeepSeek Harness configuration mounting. |
 | `COMMAND_CODE_API_KEY` | `a4aa-dsh` | *(None)* | API key written into the mounted DSH credentials file. |
 | `EDITOR` | `va` | `vi` | Text editor invoked by `va edit`. |

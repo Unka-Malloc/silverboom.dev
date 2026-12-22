@@ -154,17 +154,17 @@ Detect existing agent CLIs (Claude Code, Cursor, Codex, OpenCode, Pi) and create
 ```sh
 # Build and run the Virtual-Agent custody CLI
 cd Virtual-Agent && cargo build --release
-alias va="./target/release/va"
+alias va="$PWD/target/release/va"
 
 # Probe local environment for installed agent harnesses
-va find
+va --data-root "$HOME/.virtual-agent" find
 
 # Initialize custody directory (~/.virtual-agent)
-va init
+va --data-root "$HOME/.virtual-agent" init
 
 # Add a virtual agent profile using a built-in preset (codex, cursor, dsh, hermes, opencode, pi)
 # (every sanctioned write reseals the registry automatically)
-va profile add dev-reviewer --preset opencode
+va --data-root "$HOME/.virtual-agent" profile add dev-reviewer --preset opencode
 ```
 
 ### Step 2: Supervise an Agent via Universal Adapter
@@ -182,6 +182,8 @@ Send a JSON-RPC `session/open` request using an `AgentSpec` over stdin (pass `--
 {"jsonrpc":"2.0","id":1,"method":"session/open","params":{"spec":{"id":"claude","lane":"cli","command":{"program":"claude","args":[],"env":{"sanitized":{"inherit":[],"set":{}}}},"args":["--print","--input-format","stream-json","--output-format","stream-json","--verbose","--include-partial-messages","--model","{model}","--effort","{effort}","--permission-mode","{permission}","--append-system-prompt","{instructions}"],"promptChannel":"stdin","resumeArgs":["--resume","{sessionId}"],"stdinTemplate":{"type":"user","message":{"role":"user","content":[{"type":"text","text":"{prompt}"}]}},"jsonLines":true,"sessionIdPath":"session_id","resultSelector":"result","resultPath":"result","permissionModes":["default","manual","acceptEdits","plan","auto","dontAsk","bypassPermissions"]},"cwd":"/path/to/MyProject"}}
 ```
 The `{model}`, `{effort}`, `{permission}` and `{instructions}` placeholders resolve per turn from `session/open` `options` and `session/prompt` fields; an argument whose placeholder resolves empty is dropped together with the flag preceding it.
+
+To serve the registry from Step 1 instead, run `va serve --data-root "$HOME/.virtual-agent" --adapter-bin "$PWD/target/release/a4aa"` from the adapter checkout.
 
 ### Step 3: Unify Local MCP Tools with Fairliny-Registrar
 Aggregate multiple Model Context Protocol (MCP) servers into a single authenticated loopback endpoint:
@@ -215,12 +217,12 @@ input_schema_json = '{"type":"object","additionalProperties":false,"properties":
 EOF
 
 # Launch the unified MCP catalog daemon (foreground; `flr service start` runs detached)
-flr serve --config services.toml
+flr serve --config services.toml --home "$HOME/.flr-demo"
 ```
-`flr` verifies tool names across registered servers and fails closed on collisions. It binds numeric loopback on a random port and publishes per-caller ephemeral bearer tokens through owner-only private discovery under the state root — admitted callers attach `flr connector --caller <provider>` as a stdio MCP server rather than configuring a fixed URL or static token:
+`flr` refuses duplicate tool names and listens on a random numeric loopback port. A trusted launcher can add `--approved-digest sha256:<lowercase hex>` to verify the `flr` executable before serving. In a second terminal in the same checkout, use the same state directory and an admitted caller. The connector reads the per-caller token from private discovery, so the client needs neither a fixed URL nor a static token:
 
 ```sh
-flr connector --caller dev-reviewer
+./target/release/flr connector --caller dev-reviewer --home "$HOME/.flr-demo"
 ```
 The connector speaks ordinary MCP stdio JSON-RPC to its caller. After `initialize`, a `tools/call` routed to the registration returns the backend's reply — the stub echoes the call envelope inside `structuredContent`:
 ```json
@@ -233,25 +235,16 @@ The connector speaks ordinary MCP stdio JSON-RPC to its caller. After `initializ
 An ordinary MCP stdio server cannot be registered as a backend directly — front it with a host-supplied adapter process that speaks the declared framed protocol (`{"protocol","id","workflowId","method":"execute","args":[invoke argv with {request} substituted]}` per stdin line, one matching reply per stdout line).
 
 ### Step 4: Issue an Ephemeral Credential Lease into the Gateway
-Protect upstream LLM keys with time-bounded, revocable leases instead of leaking raw API keys into environment variables. The custody owner mints a fresh, process-bound lease through the `credential-lease` API and hands its `CredentialHandoff` projection to the gateway over a process-local channel — an inherited read-only file descriptor named by `FAIRLINY_HANDOFF_FD` — never a file, argument or environment value. A handoff document is always *minted* by custody at spawn time: it carries the lease's duration bound and epoch, and the sidecar stamps its own deadline from the serialized bound when it rebuilds the lease. The closed-schema parse checks structure and field values only — an edit that preserves both still parses, and a verbatim copy rebuilds into a working lease while the custody epoch stays live and its credentials unexpired. The process-local carrier narrows *delivery* — the bytes never touch a file, argument or environment value — but cannot stop a process that reads them from copying them. The binding controls are the stamped deadline and epoch rotation, which revokes every outstanding lease — copies included — at once:
+Protect provider keys with time-bounded, revocable leases. At spawn time, the custody owner mints a lease and writes its `CredentialHandoff` document to an inherited pipe. Only the read descriptor number goes in `--handoff-fd`, never the credential bytes. The gateway stamps a local deadline from the serialized duration. The parser checks structure and field values, not whether a valid document was copied. The host must protect the pipe and rotate the epoch in the shared `--epoch-file` to revoke outstanding leases, including copies:
 
 ```sh
 cd ../Credential-Lease && cargo build --release
 # Exercise the deterministic handoff fixture end-to-end
 cargo test --test handoff_flow
 
-# Build the gateway binary and write the routing table *before* the spawn:
-# `fairliny serve` reads FAIRLINY_CONFIG at startup, so a config written
-# afterwards would leave the child running an empty route set.
-# The matching revision is the upstream nightly head at commit
-# 207a9a5f503c028b17caab6c2f68e1cd2113cd36 — its scoped-lease resolver
-# enforces the credentialId authorizations below (a scope the handoff
-# cannot satisfy fails closed), and its committed Cargo.lock resolves
-# credential-lease 0.3.0 while pinning the wasmi 2.0.0 the metering
-# path requires; wasmi 2.0.0 is yanked upstream, so a fresh resolution
-# cannot select it, but a locked build reuses the pinned entry and
-# compiles clean.
-cd ../Fairliny-Gateway && git checkout 207a9a5f503c028b17caab6c2f68e1cd2113cd36 && cargo build --release --locked
+# Use a gateway build that accepts --handoff-fd and --epoch-file.
+# Keep the pinned metering dependencies and create routes.json before launch.
+cd ../Fairliny-Gateway && cargo build --release --locked
 cat << 'EOF' > routes.json
 {
   "upstreamDeadlineSecs": 30,
@@ -464,7 +457,7 @@ let lease = CredentialLease::new(
     credentials,
     Duration::from_secs(1800),                // the duration bound the mint stamps
     epoch,                                    // the live epoch read from the owner's file
-    epoch_source,                             // same file FAIRLINY_EPOCH_FILE names
+    epoch_source,                             // same file --epoch-file names
 )?;
 let document = lease.handoff_projection()?.to_json()?;
 // The document crosses on one inherited read-only descriptor — a pipe,
@@ -476,10 +469,10 @@ let handoff_fd = read_end.into_raw_fd();
 let mut child = unsafe {
     Command::new(fairliny_bin)
         .arg("serve")
-        .env("FAIRLINY_CONFIG", &routes_path)
-        .env("FAIRLINY_STATE_ROOT", &state_root)
-        .env("FAIRLINY_HANDOFF_FD", "3")
-        .env("FAIRLINY_EPOCH_FILE", &epoch_file)
+        .arg("--config").arg(&routes_path)
+        .arg("--state-root").arg(&state_root)
+        .args(["--handoff-fd", "3"])
+        .arg("--epoch-file").arg(&epoch_file)
         // The raw enrollment key never crosses to the child — the secret
         // reaches the gateway only through the handoff descriptor.
         .env_remove("ANTHROPIC_API_KEY")
@@ -507,7 +500,7 @@ let mut child = unsafe {
 ```
 
 ### Step 5: Route Model Calls with Live Token Metering
-The `fairliny` model gateway runs `metera` usage accounting beside every forward. The Step 4 spawn already launched `fairliny serve` against `routes.json` with the fresh handoff on descriptor 3 and the shared epoch file under `FAIRLINY_EPOCH_FILE`. `api-key`/`bearer` routes require a declared credential scope naming the `credentialId`s the handoff may carry — the `anthropic-key` scope resolves only because the document carries the authorized `credentialId`, and a scope the handoff lacks fails closed rather than borrowing another credential. Requests and replies are one JSON object per line on stdio — the host drives the exchange over the handles the spawn piped, and the body's `model` names the outward route:
+The Step 4 process runs `fairliny serve` with `routes.json`, a fresh handoff on descriptor 3 and the shared `--epoch-file`. The gateway records usage through `metera` alongside each forward. A route using `api-key` or `bearer` must declare a scope. The `anthropic-key` scope resolves only when the handoff contains an authorized `credentialId`. A missing credential fails closed. The host sends and receives one JSON object per line over the child's pipes. The body's `model` selects the outward route:
 ```rust
 use std::io::{BufRead, BufReader, Write};
 
