@@ -1,4 +1,6 @@
 ---
+layout: guide
+title: CLI and protocols
 ---
 # CLI Tools, Wire Protocols & Interfaces Reference
 
@@ -172,6 +174,14 @@ Technical reference for the command-line interfaces, wire/sidecar protocols, Rus
 
 ---
 
+### 11. `nomosica` — Rules and probes
+
+Run `nomosica serve --db <sqlite-path>` to open the rule store and accept requests over stdio. The CLI also exposes `bind`, `bundle`, `evaluate` and `anchor`. See [Nomosica](infrastructure-matrix.md#nomosica).
+
+### 12. `telostate` — Goals and dialogue state
+
+Run `telostate serve --root <directory>` or `telostate serve --db <sqlite-path>`. The CLI provides `create`, `patch`, `evidence`, `close`, `rewind`, `advance-epoch` and `anchor`. See [Telostate](infrastructure-matrix.md#telostate).
+
 ## Part 2: Wire Protocols & Sidecar Contracts
 
 ### 1. `a4aa.v1` — Universal Agent Adapter Protocol
@@ -238,6 +248,24 @@ Technical reference for the command-line interfaces, wire/sidecar protocols, Rus
 - **Behavior**: resolves bindings to ordered candidate chains, runs the profile verifier on each candidate before spawn, walks the chain until a candidate answers `session/open` (`error.data.attempts`/`error.data.hops` record the failover), pins custody records (`custody.profile`, spec and registry hashes, relay build version) plus an owner-scoped `sessionAddress` onto the session and served prompt results, aliases the host-facing session id across failover hops, and reopens the next candidate on a mid-run `retryable` failure — replaying the verbatim prompt only when the effect is certain or the host opted in with `replayUncertain`.
 
 ---
+
+### 7. Nomosica rule protocol
+{: id="nomosica-protocol"}
+
+Send one JSON object per line. This request returns the engine identity and protocol version.
+
+```json
+{"protocol":"nomosica.runtime.v1","id":1,"op":"describe","payload":{}}
+```
+
+### 8. Telostate state protocol
+{: id="telostate-protocol"}
+
+Use this request with the standard `serve` protocol to inspect the engine and its available operations.
+
+```json
+{"protocol":"telostate.runtime.v1","id":1,"op":"describe","payload":{}}
+```
 
 ## Part 3: Extension Port Interfaces (Rust Traits)
 

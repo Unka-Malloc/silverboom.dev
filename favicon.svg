@@ -1,1 +1,14 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40"><defs><linearGradient id="silver" x2="1" y2="1"><stop stop-color="#f3f6fa"/><stop offset=".5" stop-color="#a3b0bf"/><stop offset="1" stop-color="#dce4ed"/></linearGradient></defs><rect width="40" height="40" rx="8" fill="#242e39"/><path d="M10 8h11c7 0 10 9 4 12 7 3 4 12-3 12H10zm7 6v4h4c3 0 3-4 0-4zm0 10v3h5c3 0 3-3 0-3z" fill="url(#silver)"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 44 44">
+  <defs>
+    <linearGradient id="metal" x1="0" y1="0" x2="0" y2="1">
+      <stop stop-color="#89929e"/><stop offset=".45" stop-color="#fff"/>
+      <stop offset=".49" stop-color="#8794a1"/><stop offset=".92" stop-color="#f5f7fa"/>
+    </linearGradient>
+    <path id="s" d="M2 85H35Q37 100 56 100C66 100 72 97 72 90C72 83 63 81 45 77C19 71 5 61 5 39C5 15 26 0 54 0C85 0 103 15 104 40H72Q70 27 54 27C44 27 38 30 38 36C38 43 46 45 65 49C92 55 106 64 106 86C106 113 83 127 54 127C22 127 3 112 2 85Z"/>
+  </defs>
+  <g transform="translate(8 7) skewX(-12) scale(.26 .25)" stroke="#141619" stroke-width="6">
+    <use href="#s" y="6" fill="#141619"/>
+    <use href="#s" fill="url(#metal)"/>
+  </g>
+  <path fill="#f44a20" d="M33 10 31 0 36 7ZM36 10 44 2 40 11ZM37 14 44 12 40 16Z"/>
+</svg>

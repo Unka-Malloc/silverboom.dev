@@ -30,3 +30,7 @@ docs/reports/
 .env
 .env.*
 !.env.example
+
+# Local previews
+/_site/
+/output/playwright/

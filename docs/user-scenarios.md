@@ -1,4 +1,6 @@
 ---
+layout: guide
+title: Workflow guides
 ---
 # Developer Problem Workflows & User Scenarios
 
@@ -588,13 +590,13 @@ When orchestrating multi-agent collaboration (e.g. Architect $\rightarrow$ Imple
    A real check names the executed command and binds it to the HEAD it validated — and the host must run the check itself first: `aor` stores `result` verbatim and never executes the command, so the gate is handed the *measured* outcome, not a hard-coded pass. A *targeted* check runs freely — the gate budgets only bare full-suite invocations — so the host submits one existing focused check that covers the change: this repository's rendered-directory smoke test, run by title against the commit under test:
    ```sh
    tested_head=$(git rev-parse HEAD)       # the checkout the check validates
-   if npx playwright test -g "directory lists all thirteen matrix projects across three layers"; then
+   if npx playwright test -g "directory lists all fifteen Silverboom projects and the external kernel"; then
      result=pass
    else
      result=fail
    fi
    aor --data-dir "$gate_dir" --config "$gate_dir/config.json" check verify "$(jq -nc --arg h "$tested_head" --arg r "$result" \
-     '{task:"doc_audit",command:"npx playwright test -g \"directory lists all thirteen matrix projects across three layers\"",head_sha:$h,result:$r}')"
+     '{task:"doc_audit",command:"npx playwright test -g \"directory lists all fifteen Silverboom projects and the external kernel\"",head_sha:$h,result:$r}')"
    gate_status=$?
    ```
    ```

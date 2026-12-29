@@ -1,248 +1,403 @@
 (() => {
   'use strict';
-  const projects = JSON.parse(document.getElementById('project-data').textContent);
-  const byId = new Map(projects.map(project => [project.id, project]));
-  const layers = {agent: 'Agent layer', runtime: 'Runtime layer', shared: 'Shared infrastructure'};
+  const get = id => document.getElementById(id);
   const normalise = value => value.toLowerCase().replace(/[^a-z0-9]+/g, '');
-  const searchIndex = new Map(projects.map(project => [project.id, normalise([
-    project.code, project.name, project.short, project.role, layers[project.layer], project.license
-  ].join(' '))]));
-  const state = {selected: 'a4aa', filter: 'all', query: ''};
-  const rows = [...document.querySelectorAll('[data-project-row]')];
-  const groups = [...document.querySelectorAll('[data-project-group]')].map(element => ({element, rows: [...element.querySelectorAll('[data-project-row]')], count: element.querySelector('[data-group-count]')}));
-  const selectors = [...document.querySelectorAll('[data-select-project]')];
+  const search = get('project-search');
   const filters = [...document.querySelectorAll('[data-filter]')];
-  const mapLanes = [...document.querySelectorAll('[data-map-layer]')];
-  const projectLinks = [...document.querySelectorAll('[data-view-selected]')];
-  const search = document.getElementById('project-search');
-  const count = document.getElementById('results-count');
-  const empty = document.getElementById('empty-state');
-  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
-  const selectedCode = document.getElementById('map-selected');
-  const selectedRole = document.getElementById('map-role');
-  const architectureName = document.getElementById('architecture-name');
-  const architectureSymbol = document.getElementById('architecture-symbol');
-  const architectureLayer = document.getElementById('architecture-layer');
-  const architectureDescription = document.getElementById('architecture-description');
-  const architectureRepo = document.getElementById('architecture-repo');
-  const architectureSelection = document.getElementById('architecture-selection');
+  const groups = [...document.querySelectorAll('[data-project-group]')];
+  const layers = Object.fromEntries(groups.map(group =>
+    [group.dataset.projectGroup, group.querySelector('h3').textContent]));
+  const network = document.querySelector('.network');
+  const wires = network.querySelector('.wires');
+  const panel = get('architecture-selection');
+  let activeFilter = 'all';
 
-  function selectProject(id, {expand = true, animate = false} = {}) {
-    const project = byId.get(id);
-    if (!project) return;
-    const changed = state.selected !== id;
-    state.selected = id;
-    selectors.forEach(button => {
-      const selected = button.dataset.selectProject === id;
-      button.classList.toggle('is-selected', selected);
-      button.setAttribute('aria-pressed', String(selected));
-    });
-    mapLanes.forEach(lane => lane.classList.toggle('is-current', lane.dataset.mapLayer === project.layer));
-    selectedCode.textContent = project.code;
-    selectedRole.textContent = project.short;
-    architectureName.textContent = project.name;
-    architectureSymbol.setAttribute('href', `#cap-${id}`);
-    architectureLayer.textContent = layers[project.layer];
-    architectureDescription.textContent = project.role;
-    architectureRepo.href = project.url;
-    architectureRepo.setAttribute('aria-label', `Open ${project.name} on GitHub`);
-    projectLinks.forEach(link => {
-      link.href = `#project-${id}`;
-      link.setAttribute('aria-label', `View ${project.name} in the project directory`);
-    });
-    if (expand) rows.forEach(row => { row.open = row.dataset.projectRow === id; });
-    if (changed && animate && !reducedMotion.matches) {
-      architectureSelection.getAnimations().forEach(animation => animation.cancel());
-      architectureSelection.animate([{opacity: .5}, {opacity: 1}], {duration: 180, easing: 'ease-out'});
+  // Read the same names, links and descriptions visitors see in the static directory.
+  const projects = JSON.parse(get('project-data').textContent).map(data => {
+    const row = get('project-' + data.id);
+    const code = row.querySelector('.project-code').textContent.trim() || row.querySelector('strong').textContent;
+    const name = row.querySelector('strong').textContent;
+    const layer = row.closest('[data-project-group]').dataset.projectGroup;
+    const terms = normalise([name, code, data.label, layers[layer], row.querySelector('.project-short').textContent,
+      row.querySelector('.project-detail p').textContent, row.querySelector('.project-meta span').textContent].join(' '));
+    return {...data, row, code, name, layer, terms, caption: layer === "engines" ? name : code};
+  });
+  const byId = new Map(projects.map(project => [project.id, project]));
+  const lanes = [];
+  const edges = [];
+  const kernel = projects.find(p => p.scope);
+
+  const linkKinds = {direct: 'Crate', program: 'Program', host: 'Via host'};
+
+  function buildNetwork() {
+    for (const [level, group] of groups.entries()) {
+      const layer = group.dataset.projectGroup;
+      const lane = document.createElement('div');
+      lane.className = 'map-lane ' + layer;
+      lane.dataset.mapLayer = layer;
+      lane.setAttribute('role', 'group');
+      lane.setAttribute('aria-label', layers[layer]);
+      const caption = document.createElement('span');
+      caption.className = 'lane-label';
+      caption.textContent = layers[layer];
+      lane.append(caption);
+      for (const project of projects.filter(item => item.layer === layer)) {
+        const button = document.createElement('button');
+        button.className = 'map-node flow-node';
+        if (layer === 'system') button.classList.add('foundation-project');
+        button.dataset.selectProject = project.id;
+        button.setAttribute('aria-label', 'Select ' + project.name);
+        button.setAttribute('aria-controls', panel.id);
+        button.innerHTML = `
+          <svg class="device" aria-hidden="true" viewBox="-92 -55 186 158"><use href="#part-${project.id}"/></svg>
+          <span class="node-label"><strong>${project.caption}</strong>
+          <span class="flow-copy">${project.label}<span class="sr-only">${project.name}</span></span></span>`;
+        lane.append(button);
+        project.node = button;
+        project.level = level;
+      }
+      if (layer === kernel.layer) {
+        const bracket = document.createElement('span');
+        bracket.className = 'host-bracket';
+        bracket.setAttribute('aria-hidden', 'true');
+        lane.append(bracket);
+      }
+      lanes.push(lane);
+      network.append(lane);
     }
+    // Grouping the three operating roles under the kernel does not
+    // assert a crate dependency or a running integration.
+    const scopeLinks = get('kernel-scope').querySelector('.scope-links');
+    for (const id of kernel.scope) {
+      const button = document.createElement('button');
+      button.dataset.selectProject = id;
+      button.textContent = byId.get(id).name;
+      scopeLinks.append(button);
+    }
+    for (const from of projects) {
+      for (const kind of Object.keys(linkKinds)) {
+        for (const [id, description] of Object.entries(from[kind] || {})) {
+          const to = byId.get(id);
+          // Cross-stack links stay in the inspector. The kernel bracket
+          // and the observation column are the only overview marks.
+          if (from.observer || to.observer || from.scope || to.scope) {
+            edges.push({from, to, kind, description});
+            continue;
+          }
+          const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+          path.classList.add('map-connections', kind);
+          path.dataset.from = from.id;
+          path.dataset.to = id;
+          wires.append(path);
+          edges.push({from, to, description, kind, path});
+        }
+      }
+    }
+  }
+
+  // Draw in the direction of use, so the arrowhead always lands at the
+  // consumer. Rounding the bends keeps separate lanes readable at crossings.
+  function connector(points) {
+    const path = ['M' + points[0].join(' ')];
+    for (let i = 1; i < points.length - 1; i++) {
+      const [x, y] = points[i];
+      const [a, b] = points[i-1];
+      const [c, d] = points[i+1];
+      const radius = Math.min(8, Math.hypot(x-a, y-b)/2, Math.hypot(x-c, y-d)/2);
+      if (!radius) continue;
+      path.push(`L${x + Math.sign(a-x)*radius} ${y + Math.sign(b-y)*radius}`,
+        `Q${x} ${y} ${x + Math.sign(c-x)*radius} ${y + Math.sign(d-y)*radius}`);
+    }
+    return path.join(' ') + ' L' + points.at(-1).join(' ');
+  }
+
+  // Reserve gaps on either side of the gateway and the agent axis.
+  // Only connections that skip rows need a track.
+  const channels = [
+    ['cl:fl'],
+    ['a4mp:fl'],
+    ['ahe:aor'],
+    ['a4aa:va', 'acop:aor'],
+  ];
+
+  function drawWires() {
+    const bounds = network.getBoundingClientRect();
+    const boxes = new Map(projects.map(({id, node, level}) => {
+      const rect = node.getBoundingClientRect();
+      return [id, {
+        level, width: rect.width,
+        x: rect.left - bounds.left + rect.width / 2,
+        y: rect.top - bounds.top + rect.height / 2,
+        top: rect.top - bounds.top,
+        bottom: rect.bottom - bounds.top,
+      }];
+    }));
+    const rows = lanes.map((_, i) => [...boxes.values()].filter(box => box.level === i));
+    const first = boxes.get('fl');
+    network.style.setProperty('--operations-top', (first.top - 10) + 'px');
+    const second = boxes.get('nomosica');
+    const pitch = second.x - first.x;
+    // Engine labels occupy more of their columns on phones. Route in
+    // the intersection of the actual open gaps across every layer.
+    const tracks = new Map();
+    const boxesHere = [...boxes.values()].filter(box => box.level !== kernel.level);
+    channels.forEach((ids, index) => {
+      const axis = first.x + (index - .5) * pitch;
+      const left = Math.max(axis - pitch/5, ...boxesHere.filter(b => b.x < axis).map(b => b.x + b.width/2));
+      const right = Math.min(axis + pitch/5, ...boxesHere.filter(b => b.x > axis).map(b => b.x - b.width/2));
+      const center = (left + right) / 2;
+      const spacing = Math.min(9, (right - left) / (ids.length + 1));
+      ids.forEach((id, i) => tracks.set(id, center + (i - (ids.length-1)/2) * spacing));
+    });
+    const routes = edges.filter(edge => edge.path).map(({from, to, path}) => {
+      const a = boxes.get(from.id);
+      const b = boxes.get(to.id);
+      const reverse = a.level > b.level;
+      const [high, low] = reverse ? [b, a] : [a, b];
+      const track = tracks.get(from.id + ':' + to.id);
+      // Hooks and transcripts enter the sides of AOR. Its three engine
+      // inputs then have their own unobstructed arrows along the bottom.
+      const side = to.id === 'aor' && from.layer === 'services';
+      return {path, reverse, side, high, low, track, topX: high.x, bottomX: low.x};
+    });
+
+    // Center a straight link (especially VA / AwP) on its shared axis.
+    // Fan everything else into a separate port, sorted by approach.
+    for (const row of rows) {
+      for (const box of row) {
+        for (const upper of [true, false]) {
+          const ports = routes.filter(r => r.high.level !== r.low.level && !(upper && r.side) && (upper ? r.high : r.low) === box);
+          const approach = r => r.track ?? (upper ? r.low : r.high).x;
+          ports.sort((a, b) => approach(a) - approach(b));
+          const straight = ports.findIndex(r => Math.abs(approach(r) - box.x) < 1);
+          const pivot = straight === -1 ? (ports.length - 1)/2 : straight;
+          const step = Math.min(19, box.width / (2 * Math.max(pivot, ports.length - pivot - 1) + 1));
+          ports.forEach((r, i) => {
+            r[upper ? 'topX' : 'bottomX'] = box.x + (i - pivot) * step;
+          });
+        }
+      }
+    }
+
+    for (const {high, low, track, path, reverse, side, topX, bottomX} of routes) {
+      if (high.level === low.level) {
+        const sign = Math.sign(low.x - high.x);
+        if (Math.abs(high.x - low.x) > pitch * 1.5) {
+          const rail = high.bottom + (rows[high.level + 1][0].top - high.bottom) / 2;
+          path.setAttribute('d', connector([[high.x, high.bottom + 2], [high.x, rail],
+            [low.x - sign*12, rail], [low.x - sign*12, low.bottom + 2]]));
+        } else {
+          path.setAttribute('d', `M${high.x + sign*(high.width/2+2)} ${high.y}H${low.x - sign*(low.width/2+2)}`);
+        }
+        continue;
+      }
+      const top = high.bottom + 2;
+      const bottom = low.top - 2;
+      const start = [topX, top];
+      const end = [bottomX, bottom];
+      const gap = rows[high.level+1][0].top - high.bottom;
+      let points;
+      if (track === undefined && Math.abs(topX - bottomX) < .1) {
+        points = [start, end];
+      } else if (side) {
+        const sign = Math.sign(track - high.x);
+        const port = high.x + sign * Math.min(66, high.width / 2, Math.abs(track - high.x) - 10);
+        const y = high.bottom - 11;
+        const turn = bottom - gap * .46;
+        points = [[port, y], [track, y], [track, turn], [bottomX, turn], end];
+      } else if (track === undefined) {
+        if (low.level !== high.level + 1) throw new Error('Missing route for ' + path.dataset.from + ' to ' + path.dataset.to);
+        const mid = top + (bottom - top) * (Math.abs(topX - bottomX) > pitch * 1.2 ? .3 : .43);
+        points = [start, [topX, mid], [bottomX, mid], end];
+      } else {
+        const lowerGap = low.top - rows[low.level-1][0].bottom;
+        const exit = top + gap * (.65 - Math.min(.4, Math.abs(track - high.x) / pitch * .65));
+        const entry = bottom - lowerGap * (.22 + high.level * .115);
+        points = [start, [topX, exit], [track, exit], [track, entry], [bottomX, entry], end];
+      }
+      path.setAttribute('d', connector(reverse ? points.reverse() : points));
+    }
+  }
+
+  function showConnections(project) {
+    const related = new Set();
+    const list = get('relations');
+    list.replaceChildren();
+    const ordered = edges.filter(e => e.from === project || e.to === project);
+    for (const {path} of edges) path?.classList.remove('active');
+    network.classList.toggle('observing', !!project.observer);
+    get('kernel-scope').hidden = !project.scope;
+    for (const {from, to, path, kind, description} of ordered) {
+      if (path) {
+        path.classList.add('active');
+        wires.append(path);
+      }
+      const other = from === project ? to : from;
+      related.add(other);
+      const item = document.createElement('li');
+      const button = document.createElement('button');
+      button.dataset.selectProject = other.id;
+      const relation = to.id === 'aor' && from.layer === 'engines' ? 'Engine input' : linkKinds[kind];
+      button.innerHTML = `<span class="relation-copy"><strong>${from.caption} → ${to.caption}</strong>
+        <small>${relation}</small><span>${description}</span></span>
+        <svg class="icon" aria-hidden="true"><use href="#icon-next"/></svg>`;
+      item.append(button);
+      list.append(item);
+    }
+    get('relation-count').textContent = ordered.length;
+    panel.classList.toggle('compact', ordered.length > 5);
+    for (const item of projects) {
+      const selected = item === project;
+      item.node.setAttribute('aria-pressed', String(selected));
+      item.node.classList.toggle('is-selected', selected);
+      item.node.classList.toggle('related', related.has(item));
+      item.node.classList.toggle('in-scope', !!project.scope?.includes(item.id));
+    }
+  }
+
+  function selectProject(id, expand = true) {
+    const project = byId.get(id);
+    get('relations').scrollTop = 0;
+    lanes.forEach(lane => lane.classList.toggle('is-current', lane.dataset.mapLayer === project.layer));
+    network.dataset.layer = panel.dataset.layer = project.layer;
+    get('architecture-name').textContent = project.name;
+    get('architecture-layer').textContent = project.scope ? 'Sublica · Host kernel' : layers[project.layer];
+    get('architecture-symbol').setAttribute('href', '#part-' + id);
+    get('architecture-description').textContent = project.row.querySelector('.project-detail p').textContent;
+    const repo = get('architecture-repo');
+    repo.href = project.row.querySelector('.repo').href;
+    repo.setAttribute('aria-label', 'Open ' + project.name + ' on GitHub');
+    panel.querySelector('[data-view-selected]').href = '#' + project.row.id;
+    showConnections(project);
+    for (const item of projects) item.row.open = expand && project === item;
   }
 
   function filterProjects() {
-    const query = normalise(state.query.trim());
+    const query = normalise(search.value);
     let visible = 0;
-    rows.forEach(row => {
-      const project = byId.get(row.dataset.projectRow);
-      const matches = (state.filter === 'all' || project.layer === state.filter) && searchIndex.get(project.id).includes(query);
-      row.hidden = !matches;
-      if (matches) visible += 1;
-    });
-    groups.forEach(group => {
-      const matching = group.rows.filter(row => !row.hidden).length;
-      group.element.hidden = matching === 0;
-      group.count.textContent = `${matching} ${matching === 1 ? 'project' : 'projects'}`;
-    });
-    filters.forEach(button => button.setAttribute('aria-pressed', String(button.dataset.filter === state.filter)));
-    count.textContent = `${visible} ${visible === 1 ? 'project' : 'projects'}${state.filter !== 'all' ? ` in ${layers[state.filter].toLowerCase()}` : ''}${state.query.trim() ? ' matching your search' : ''}`;
-    empty.hidden = visible !== 0;
+    for (const {row, layer, terms} of projects) {
+      row.hidden = (activeFilter !== 'all' && activeFilter !== layer) || !terms.includes(query);
+      if (!row.hidden) visible++;
+    }
+    for (const group of groups) {
+      const matching = group.querySelectorAll('[data-project-row]:not([hidden])').length;
+      group.hidden = matching === 0;
+      group.querySelector('[data-group-count]').textContent = `${matching} ${matching === 1 ? 'project' : 'projects'}`;
+    }
+    filters.forEach(button => button.setAttribute('aria-pressed', String(button.dataset.filter === activeFilter)));
+    get('results-count').textContent = `${visible} ${visible === 1 ? 'project' : 'projects'}${activeFilter !== 'all' ? ' in ' + layers[activeFilter].toLowerCase() : ''}${search.value.trim() ? ' matching your search' : ''}`;
+    get('empty-state').hidden = visible !== 0;
   }
 
   function resetFilters() {
-    state.filter = 'all';
-    state.query = '';
+    activeFilter = 'all';
     search.value = '';
     filterProjects();
   }
 
-  selectors.forEach(button => button.addEventListener('click', () => selectProject(button.dataset.selectProject, {animate: true})));
-  rows.forEach(row => row.querySelector('summary').addEventListener('click', event => {
-    event.preventDefault();
-    const wasOpen = row.open;
-    selectProject(row.dataset.projectRow, {expand: !wasOpen, animate: true});
-    if (wasOpen) row.open = false;
-  }));
-  filters.forEach(button => button.addEventListener('click', () => {
-    state.filter = button.dataset.filter;
-    filterProjects();
-  }));
-  search.addEventListener('input', () => {
-    state.query = search.value;
-    filterProjects();
+  function openLinkedProject() {
+    const id = location.hash.slice('#project-'.length);
+    if (!location.hash.startsWith('#project-') || !byId.has(id)) return;
+    resetFilters();
+    selectProject(id);
+    const row = byId.get(id).row;
+    row.scrollIntoView({block: 'start'});
+    row.querySelector('summary').focus({preventScroll: true});
+  }
+
+  buildNetwork();
+  document.querySelector('.explorer').addEventListener('click', event => {
+    const button = event.target.closest('[data-select-project]');
+    if (!button) return;
+    const id = button.dataset.selectProject;
+    const fromPanel = panel.contains(button);
+    selectProject(id);
+    if (fromPanel) {
+      byId.get(id).node.focus({preventScroll: true});
+      network.scrollIntoView({block: 'nearest'});
+    } else if (get('architecture-name').getBoundingClientRect().bottom > innerHeight) {
+      get('architecture-description').scrollIntoView({block: 'nearest'});
+    }
   });
+  document.querySelectorAll('[data-layer-link]').forEach(link => {
+    link.addEventListener('click', event => {
+      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      selectProject(link.dataset.layerLink);
+      // A project jump should reveal the selection beneath the map on phones.
+      if (link.matches('.part-link, .project-meta a')) {
+        requestAnimationFrame(() => {
+          const name = get('architecture-name');
+          if (location.hash === '#architecture' && name.getBoundingClientRect().bottom > innerHeight) {
+            name.scrollIntoView({block: 'nearest'});
+          }
+        });
+      }
+    });
+  });
+  panel.querySelector('[data-view-selected]').addEventListener('click', event => {
+    if (location.hash === event.currentTarget.hash) {
+      event.preventDefault();
+      openLinkedProject();
+    } else resetFilters();
+  });
+  for (const {row, id} of projects) {
+    row.querySelector('summary').addEventListener('click', event => {
+      event.preventDefault();
+      selectProject(id, !row.open);
+    });
+  }
+  for (const button of filters) {
+    const layer = button.dataset.filter;
+    button.querySelector('.filter-count').textContent = projects.filter(item => layer === 'all' || item.layer === layer).length;
+    button.addEventListener('click', () => {
+      activeFilter = layer;
+      filterProjects();
+    });
+  }
+  search.addEventListener('input', filterProjects);
   search.addEventListener('keydown', event => {
-    if (event.key !== 'Escape') return;
-    search.value = '';
-    state.query = '';
-    filterProjects();
+    if (event.key === 'Escape') {
+      search.value = '';
+      filterProjects();
+    }
   });
-  document.getElementById('clear-filters').addEventListener('click', () => {
+  get('clear-filters').addEventListener('click', () => {
     resetFilters();
     search.focus();
   });
-  projectLinks.forEach(link => link.addEventListener('click', event => {
-    event.preventDefault();
-    resetFilters();
-    selectProject(state.selected);
-    const row = document.getElementById(`project-${state.selected}`);
-    row.scrollIntoView({behavior: reducedMotion.matches ? 'instant' : 'smooth', block: 'start'});
-    row.querySelector('summary').focus({preventScroll: true});
-  }));
 
-  function openLinkedProject() {
-    const prefix = '#project-';
-    if (!location.hash.startsWith(prefix)) return;
-    const id = location.hash.slice(prefix.length);
-    if (!byId.has(id)) return;
-    resetFilters();
-    selectProject(id);
+  const menuToggle = get('menu-toggle');
+  function setMenu(open) {
+    menuToggle.setAttribute('aria-expanded', String(open));
+    get('menu').classList.toggle('open', open);
+    if (open) get('menu').querySelector('a').focus();
   }
-  // Badge totals restate the directory totals; derive them from the rows
-  // themselves so the markup's literal numbers stay a no-JS fallback.
-  filters.forEach(button => {
-    const badge = button.querySelector('.filter-count');
-    if (!badge) return;
-    const bucket = button.dataset.filter === 'all'
-      ? rows
-      : (groups.find(({element}) => element.dataset.projectGroup === button.dataset.filter) || {rows: []}).rows;
-    badge.textContent = String(bucket.length);
+  menuToggle.addEventListener('click', () => setMenu(menuToggle.getAttribute('aria-expanded') !== 'true'));
+  document.addEventListener('click', event => {
+    if (get('menu').classList.contains('open') && !menuToggle.contains(event.target)) setMenu(false);
   });
-  selectProject(state.selected);
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && get('menu').classList.contains('open')) {
+      setMenu(false);
+      menuToggle.focus();
+    }
+  });
+  const nav = [...get('menu').querySelectorAll('a[href^="#"]')];
+  function updateNavigation() {
+    const current = nav.findLast(link => document.querySelector(link.hash).getBoundingClientRect().top <= innerHeight * .3);
+    for (const link of nav) {
+      if (link === current) link.setAttribute('aria-current', 'location');
+      else link.removeAttribute('aria-current');
+    }
+  }
+  window.addEventListener('scroll', updateNavigation, {passive: true});
+  document.querySelectorAll('[data-enhanced-only]').forEach(element => { element.hidden = false; });
+  selectProject('aor');
   filterProjects();
   openLinkedProject();
   window.addEventListener('hashchange', openLinkedProject);
-  document.querySelectorAll('[data-enhanced-only]').forEach(element => { element.hidden = false; });
-
-  // Layout measurements ignore button animations and follow actual grid geometry.
-  const network = document.querySelector('.network');
-  const bridge = network.querySelector('.map-bridge');
-  const bridgeSpace = network.querySelector('.map-bridge-space');
-  const connectionPath = network.querySelector('.map-connections');
-  const sourceGroups = [...network.querySelectorAll('.map-lane')].map(lane => [...lane.querySelectorAll('.map-node')]);
-  const targetNodes = [...network.querySelectorAll('.map-foundation .map-node')];
-  let connectionFrame = 0;
-
-  function layoutBox(element) {
-    let left = 0;
-    let top = 0;
-    for (let current = element; current && current !== network; current = current.offsetParent) {
-      left += current.offsetLeft;
-      top += current.offsetTop;
-    }
-    return {x: left + element.offsetWidth / 2, top, bottom: top + element.offsetHeight};
-  }
-
-  function drawConnections() {
-    connectionFrame = 0;
-    if (!bridgeSpace.offsetHeight) {
-      connectionPath.setAttribute('d', '');
-      return;
-    }
-    const sources = sourceGroups.flatMap(nodes => {
-      const boxes = nodes.map(layoutBox);
-      const bottom = Math.max(...boxes.map(box => box.bottom));
-      return boxes.filter(box => Math.abs(box.bottom - bottom) <= 1);
-    });
-    const targets = targetNodes.map(layoutBox);
-    const sourceBottom = Math.max(...sources.map(box => box.bottom));
-    const targetTop = Math.min(...targets.map(box => box.top));
-    const busY = (sourceBottom + targetTop) / 2;
-    const hubX = network.clientWidth / 2;
-    const radius = Math.min(8, Math.max(0, targetTop - sourceBottom) / 4);
-    const paths = [];
-    for (const source of sources) {
-      const direction = Math.sign(hubX - source.x);
-      const corner = Math.min(radius, Math.abs(hubX - source.x));
-      paths.push(`M ${source.x} ${source.bottom} V ${busY - corner} Q ${source.x} ${busY} ${source.x + direction * corner} ${busY} H ${hubX}`);
-    }
-    for (const target of targets) {
-      const direction = Math.sign(target.x - hubX);
-      const corner = Math.min(radius, Math.abs(target.x - hubX));
-      paths.push(`M ${hubX} ${busY} H ${target.x - direction * corner} Q ${target.x} ${busY} ${target.x} ${busY + corner} V ${target.top}`);
-    }
-    bridge.setAttribute('viewBox', `0 0 ${network.clientWidth} ${network.clientHeight}`);
-    connectionPath.setAttribute('d', paths.join(' '));
-  }
-
-  function scheduleConnections() {
-    if (!connectionFrame) connectionFrame = requestAnimationFrame(drawConnections);
-  }
-  const connectionObserver = new ResizeObserver(scheduleConnections);
-  [network, bridgeSpace, ...network.querySelectorAll('.map-lane, .map-foundation, .map-node')]
-    .forEach(element => connectionObserver.observe(element));
-  scheduleConnections();
-
-  // Pause material and direction effects whenever their section is off screen.
-  const effectSections = [...document.querySelectorAll('[data-effects]')];
-  const visibleEffects = new Set();
-  function updateEffects() {
-    const enabled = !document.hidden && !reducedMotion.matches;
-    effectSections.forEach(section => section.classList.toggle('effects-active', enabled && visibleEffects.has(section)));
-  }
-  const effectsObserver = new IntersectionObserver(entries => {
-    entries.forEach(entry => entry.isIntersecting ? visibleEffects.add(entry.target) : visibleEffects.delete(entry.target));
-    updateEffects();
-  }, {threshold: 0});
-  effectSections.forEach(section => effectsObserver.observe(section));
-  document.addEventListener('visibilitychange', updateEffects);
-  reducedMotion.addEventListener('change', updateEffects);
-
-  const reflectiveSurfaces = [document.getElementById('hero-title'), ...network.querySelectorAll('.map-node')];
-  const finePointer = matchMedia('(hover: hover) and (pointer: fine)');
-  let reflectionFrame = 0;
-  let reflectionPoint = null;
-  function paintReflection() {
-    reflectionFrame = 0;
-    if (!reflectionPoint || reducedMotion.matches || !finePointer.matches) return;
-    const {element, x, y} = reflectionPoint;
-    const box = element.getBoundingClientRect();
-    const lightX = Math.max(0, Math.min(100, (x - box.left) / box.width * 100));
-    const lightY = Math.max(0, Math.min(100, (y - box.top) / box.height * 100));
-    element.style.setProperty('--light-x', `${lightX}%`);
-    element.style.setProperty('--light-y', `${lightY}%`);
-  }
-  reflectiveSurfaces.forEach(element => {
-    element.addEventListener('pointermove', event => {
-      if (reducedMotion.matches || !finePointer.matches) return;
-      reflectionPoint = {element, x: event.clientX, y: event.clientY};
-      if (!reflectionFrame) reflectionFrame = requestAnimationFrame(paintReflection);
-    }, {passive: true});
-    element.addEventListener('pointerleave', () => {
-      if (reflectionPoint?.element === element) {
-        if (reflectionFrame) cancelAnimationFrame(reflectionFrame);
-        reflectionFrame = 0;
-        reflectionPoint = null;
-      }
-      element.style.removeProperty('--light-x');
-      element.style.removeProperty('--light-y');
-    });
-  });
+  updateNavigation();
+  const observer = new ResizeObserver(drawWires);
+  observer.observe(network);
+  projects.forEach(project => observer.observe(project.node));
 })();

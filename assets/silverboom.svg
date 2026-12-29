@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 506 276" fill="#141619">
+  <title>Silverboom</title>
+  <defs>
+    <!-- One continuous reflection across the six letters. -->
+    <linearGradient id="foil" gradientUnits="userSpaceOnUse" x1="0" x2="2" y1="-2" y2="125">
+      <stop stop-color="#fdfefe"/>
+      <stop offset=".12" stop-color="#afb7c0"/>
+      <stop offset=".26" stop-color="#d7dce1"/>
+      <stop offset=".45" stop-color="#fff"/>
+      <stop offset=".485" stop-color="#f3f5f7"/>
+      <stop offset=".493" stop-color="#5f6a7a"/>
+      <stop offset=".56" stop-color="#85919e"/>
+      <stop offset=".73" stop-color="#dce1e7"/>
+      <stop offset=".9" stop-color="#fafcff"/>
+      <stop offset="1" stop-color="#9aa3b0"/>
+    </linearGradient>
+    <linearGradient id="polish" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="112" y2="35" spreadMethod="reflect">
+      <stop stop-color="#fff" stop-opacity=".7"/>
+      <stop offset=".26" stop-color="#fff" stop-opacity="0"/>
+      <stop offset=".82" stop-color="#34475d" stop-opacity=".16"/>
+      <stop offset="1" stop-color="#fff" stop-opacity=".38"/>
+    </linearGradient>
+    <pattern id="lines" width="5" height="3.2" patternUnits="userSpaceOnUse">
+      <path d="M0 0H5" stroke="#252e37" stroke-width="1.1"/>
+    </pattern>
+    <g id="silver" fill-rule="evenodd">
+      <path d="M2 85H35Q37 100 56 100C66 100 72 97 72 90C72 83 63 81 45 77C19 71 5 61 5 39C5 15 26 0 54 0C85 0 103 15 104 40H72Q70 27 54 27C44 27 38 30 38 36C38 43 46 45 65 49C92 55 106 64 106 86C106 113 83 127 54 127C22 127 3 112 2 85Z"/>
+      <path transform="translate(4)" d="M112 34H144V124H112ZM112 2H144V26H112Z"/>
+      <path transform="translate(6)" d="M152 2H184V124H152Z"/>
+      <path transform="translate(12)" d="M188 34H222L238 91L254 34H287L254 124H221Z"/>
+      <path transform="translate(14)" d="M377 87H314Q316 103 332 103Q343 103 346 96H376C370 117 353 127 331 127C301 127 282 108 282 79C282 51 302 32 330 32C362 32 380 54 377 87ZM314 69H346Q344 55 330 55Q317 55 314 69Z"/>
+      <path transform="translate(18)" d="M384 34H415V50C420 37 429 31 446 33V64H437Q416 64 416 86V124H384Z"/>
+    </g>
+    <path id="o" fill-rule="evenodd" d="M0 79C0 50 21 30 51 30S102 50 102 79S81 128 51 128S0 108 0 79ZM35 79Q35 101 51 101Q67 101 67 79Q67 57 51 57Q35 57 35 79Z"/>
+    <mask id="faces" maskUnits="userSpaceOnUse" x="0" y="0" width="465" height="128"><use href="#silver" fill="white"/></mask>
+    <pattern id="stipple" width="5" height="5" patternUnits="userSpaceOnUse">
+      <path fill="#fff" d="M0 0H1.5V1.5H0ZM2.5 2.5H4V4H2.5Z"/>
+    </pattern>
+    <linearGradient id="ink" x1="0" y1="0" x2=".12" y2=".95">
+      <stop stop-color="#101216"/><stop offset=".68" stop-color="#131518"/><stop offset="1" stop-color="#24292e"/>
+    </linearGradient>
+  </defs>
+  <g transform="translate(36 4) skewX(-13) scale(.965 1)" stroke-linejoin="round">
+    <use href="#silver" x="-1" y="5" stroke="#141619" stroke-width="4"/>
+    <use href="#silver" fill="url(#foil)" stroke="#141619" stroke-width="4"/>
+    <use href="#silver" fill="url(#polish)"/>
+    <use href="#silver" fill="url(#lines)" opacity=".22"/>
+    <g mask="url(#faces)">
+      <path d="M-20 124 61 0H80L0 124ZM9 124 91 0H96L14 124ZM146 124 227 0H258L177 124ZM289 124 370 0H395L314 124ZM319 124 401 0H407L325 124ZM393 124 475 0H486L405 124Z" fill="white" opacity=".36"/>
+      <path d="M-2 64 208 61 0 67ZM275 62 451 55 451 58Z" fill="#fff" opacity=".94"/>
+      <use href="#silver" fill="none" stroke="white" stroke-width="6" opacity=".69"/>
+    </g>
+    <use href="#silver" fill="none" stroke="#141619" stroke-width="2.5"/>
+  </g>
+  <g transform="translate(32 144) skewX(-13) scale(.985 1)">
+    <defs>
+      <g id="boom">
+        <path fill-rule="evenodd" d="M0 0H35V43Q44 30 63 30C88 30 103 50 103 79C103 108 87 128 62 128Q43 128 34 115V125H0ZM34 79Q34 100 51 100Q68 100 68 79Q68 58 51 58Q34 58 34 79Z"/>
+        <use href="#o" x="107"/><use href="#o" x="214"/>
+        <path transform="translate(7)" d="M315 33H349V44Q357 30 375 30Q395 30 403 46Q413 30 434 30Q466 30 466 67V125H431V76Q431 60 419 60Q407 60 407 76V125H373V76Q373 60 361 60Q350 60 350 76V125H315Z"/>
+      </g>
+      <clipPath id="print-edge"><path d="M0 87 127 113 304 112 472 81V130H0Z"/></clipPath>
+    </defs>
+    <use href="#boom" fill="url(#ink)"/>
+    <use href="#boom" fill="url(#stipple)" clip-path="url(#print-edge)" opacity=".24"/>
+  </g>
+  <path d="M443 154 439 109 454 145ZM456 149 495 100 466 154ZM469 158 505 144 481 166Z" fill="#ff5024"/>
+  <path d="M453 133 458 115 457 129ZM482 144 503 129 492 139ZM439 158 421 148 435 151Z"/>
+  <path d="M169 13 171 25 183 28 170 30 164 45 163 31 151 29 165 26Z" fill="#fff" stroke="#15191d" stroke-width="1.2"/>
+</svg>

@@ -1,0 +1,13 @@
+exclude:
+  - node_modules
+  - tmp
+  - output
+  - test-results
+  - playwright-report
+  - tests
+  - playwright.config.js
+  - package.json
+  - package-lock.json
+  - dns
+  - README.md
+  - docs/README.md

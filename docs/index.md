@@ -1,64 +1,58 @@
 ---
+layout: guide
+title: Overview
 ---
-# Silverboom Documentation — Unified Entry Point
+# Silverboom documentation
+{: id="silverboom-documentation--unified-entry-point"}
 
-**Silverboom** is a modular agent infrastructure matrix composed of thirteen focused Rust repositories. It gives developers, platform engineers, and infrastructure teams reusable building blocks to connect, supervise, secure, meter, and orchestrate autonomous AI agents without locking into a monolithic framework.
+Silverboom brings together 15 Rust projects for building and running AI agents. Explore the [architecture map](/#architecture) to see what each project does and how it connects to the rest of the stack.
 
 ---
 
-## Architectural Model: "Two Directions. One Foundation."
+## Host kernel and five infrastructure layers
+{: id="architectural-model-two-directions-one-foundation"}
 
-Most agent frameworks force a choice between brittle per-CLI scripts or an opaque monolith that hides process trees, credentials, and network I/O. Silverboom separates bottom-up adapter mechanics from top-down orchestration across two symmetric layers and a shared foundation:
+[Orditela](infrastructure-matrix.md#orditela) is Sublica’s embeddable Agent OS kernel. The bracket above Fairliny, AgentOps-Runtime and Metera groups three roles a host can coordinate across the stack. See [the capability index](https://github.com/Sublica/Orditela/blob/main/docs/capabilities.md) for the integrations built into the current prototype.
 
-```
-                      ┌────────────────────────────────────────┐
-                      │              AGENT LAYER               │
-                      │         "Capabilities Up" (↑)          │
-                      │                                        │
-                      │   VA  ──►  AwP  ──►  A4AA  ──┬──► AHE  │
-                      │                              └──► A4MC │
-                      └───────────────────▲────────────────────┘
-                                          │
-                                          │ Native Adapter Lane
-                                          │ (ACP, RPC, CLI, stdio)
-                                          │
-                      ┌───────────────────▼────────────────────┐
-                      │             RUNTIME LAYER              │
-                      │         "Strategy Down" (↓)            │
-                      │                                        │
-                      │   ACA  ──►  AOR  ──►  FL   ──►  FLR    │
-                      │                        │               │
-                      │                 Host Execution         │
-                      └───────────────────▲────────────────────┘
-                                          │
-                      ┌───────────────────┴────────────────────┐
-                      │           SHARED FOUNDATION            │
-                      │                                        │
-                      │       A4MP  │  CL  │  MT  │  ACOP       │
-                      └────────────────────────────────────────┘
-```
+The left column groups the model gateway, the MCP registrar and credential leases. The center follows a virtual agent through a workflow. Metera observes all five layers from the right.
 
-### 1. Capabilities Up (Agent Layer)
-*The native agent is maximal.* Bottom-up adapters meet agent engines where they are. Rather than constraining agents to an artificial lowest common denominator, Silverboom projects discover and lower native capabilities (tool calling, streaming, permissions, context hooks, channels) into unified protocols:
-- **`Virtual-Agent` (VA)**: Profile custody, tamper-evident registry sealing, and CLI persona management.
-- **`Agents-With-Profiles` (AwP)**: Behavioral transformations turning base agents into specialized virtual agents via declarative overlays.
-- **`Adapter-For-All-Agents` (A4AA)**: Universal adapter sidecar across ACP (Agent Client Protocol 3.x), RPC, CLI, and serve lanes with PTY process supervision.
-- **`Hook-Engine` (AHE)**: Formal agent lifecycle hook DSL, type checker, and harness installation planner.
+### 1. Operations
+{: id="1-capabilities-up-agent-layer"}
+
+- **Fairliny-Gateway (FL)** routes model requests. Set the model endpoint in your agent or another compatible application to the gateway URL provided by your host. The host exposes the URL and connects to `fairliny serve` over standard input and output.
+- **AgentOps-Runtime (AOR)** aggregates workflow, rule and goal checks. A host supplies results from the three engines, lifecycle events from AHE and saved evidence from ACOP. The host acts on the resulting gate decisions.
+- **Metera (MT)** reports usage, account balances and quotas. Its observation column spans the stack. Select Metera to see the underlying crate connections.
+
+### 2. Engines
+{: id="engines"}
+
+- **[Nomosica](infrastructure-matrix.md#nomosica)** evaluates rules and probes against outcomes. It compiles active rules into AHE programs.
+- **[Acativa](infrastructure-matrix.md#6-acativa-aca)** coordinates workflows over configured virtual agents. The host dispatches a turn through the actor interface and records the outcome.
+- **[Telostate](infrastructure-matrix.md#telostate)** maintains the baseline, current work and goal. It persists dialogue checkpoints and evidence for goal closure.
+
+These engines are peers. A host can supply a read-only baseline and goal from Telostate to Nomosica. See [how to read the arrows](infrastructure-matrix.md#connections).
+
+### 3. Access
+{: id="2-strategy-down-runtime-layer"}
+
+- **Virtual Agent (VA)** opens a configured session. The running agent uses MCP tools through the registered connector. Acativa can schedule work for that session through the host.
+
+### 4. Agent services
+{: id="3-shared-foundation"}
+
+- **Fairliny-Registrar (FLR)** publishes a searchable MCP tool catalog. It checks the caller and routes each tool request to its registered backend. The map shows **FLR → VA** because the running session consumes those tools.
+- **Agent Hook Engine (AHE)** installs and evaluates lifecycle hooks and supplies observations during a run.
+- **Agents With Profiles (AwP)** applies the model, persona, environment and MCP server settings to a base agent. VA uses that configuration when opening a session.
+- **Agent Context Operators (ACOP)** reads, searches, redacts and converts saved conversation artifacts.
+
+### 5. System layer
+{: id="4-core-adapters"}
+Connect to messaging channels, agents and model providers. Give processes scoped access to credentials.
+
 - **`A4MC`**: Multi-channel messenger adapter bridging Telegram, Slack, Discord, and signed webhooks onto normalized channel contracts.
-
-### 2. Strategy Down (Runtime Layer)
-*The runtime language is maximal.* Top-down orchestration executes collaboration contracts and enforces organizational guardrails:
-- **`Acativa` (ACA)**: Compiles multi-agent collaboration strategies into immutable plans executed as durable state machines on SQLite (WAL).
-- **`AgentOps-Runtime` (AOR)**: Models development workflows as registered process gates (handoffs, regression checks, payload budgets, resource exclusivity).
-- **`Fairliny-Gateway` (FL)**: Unified model gateway aggregating provider adapters, credential leases, and real-time usage metering.
-- **`Fairliny-Registrar` (FLR)**: Registration-based MCP service registry and union tool catalog dispatcher over an authenticated loopback boundary reached through per-caller stdio connectors.
-
-### 3. Shared Foundation
-Cross-cutting infrastructure services powering both directions:
+- **`Adapter-For-All-Agents` (A4AA)**: Universal adapter sidecar across ACP (Agent Client Protocol 3.x), RPC, CLI, and serve lanes with PTY process supervision.
 - **`Adapters-For-Model-Providers` (A4MP)**: Type-safe SDK with ~240 provider profiles and wire codecs for OpenAI and Anthropic dialects.
 - **`Credential-Lease` (CL)**: Ephemeral, process-bound, revocable credential leases backed by OS Keychain custody.
-- **`Metera` (MT)**: Deterministic token usage detection, provider balance monitoring, and journal accounting.
-- **`ACOP`**: Conversation artifact operators for cross-agent forensic search, native format transformation, redaction, and snapshotting.
 
 ---
 
@@ -76,15 +70,15 @@ Cross-cutting infrastructure services powering both directions:
 
 ## Product Lines & Composable Solution Bundles
 
-Silverboom is organized into **five composable product lines across thirteen repositories**. Embed individual Rust crates directly in-process, or isolate components behind stdio/HTTP sidecars and WebAssembly decision kernels:
+Silverboom is organized into **five composable product lines across fifteen repositories**. Embed individual Rust crates directly in-process, or isolate components behind stdio/HTTP sidecars and WebAssembly decision kernels:
 
 | Product Line | Core Repositories & Crates | Integration Mode & License Boundary | Solution Focus |
 |---|---|---|---|
 | **1. Agent Supervision, Profiles & Hooks** | `a4aa`, `agents-with-profiles`, `virtual-agent`, `ahe` | **In-Process Library (`Apache-2.0`)** or `a4aa serve` / `va serve` sidecar | Multi-agent ACP/PTY/RPC/Serve supervision, role overlays, tamper-sealed profile custody, lifecycle hook DSL. |
 | **2. Model Provider Access & Zero-Trust Custody** | `a4mp`, `credential-lease` | **In-Process Library (`Apache-2.0`)** | Typed multi-provider LLM access (~240 profiles), OS Keychain ephemeral PID/epoch-bound credential leases. |
 | **3. Metering, Forensics & Messenger Channels** | `metera` (`token-usage-detector`, `balance-detector`, `agent-statistics`, `metera-sdk`), `acop`, `a4mc` | **In-Process Library (`Apache-2.0`)** or `metera-wasm` kernel | Deterministic token & quota tracking, offline transcript search/redaction/transforms, IM channel contracts. |
-| **4. Multi-Agent Strategy Compiler & Process Gates** | `acativa` (`acativa-sdk` / `acativa-wasm`), `aor` | **Runtime Library (`AGPL-3.0`)** or **Isolated Sidecar / Wasm Kernel** | Content-addressed workflow compilation, durable SQLite WAL state machines, evidence-bound development gates. |
-| **5. Unified Model & MCP Service Gateways** | `fairliny-gateway`, `fairliny-registrar` | **Daemon / Sidecar (`AGPL-3.0`, `stdio` / loopback `HTTP`)** | Forwarding-only LLM gateway with live metering hooks; fail-closed MCP union tool dispatcher. |
+| **4. Workflows, rules, state and process gates** | `acativa`, `nomosica`, `telostate`, `aor` | Rust libraries or individual sidecars | Coordinate workflows, evaluate rules, store goals and check evidence. |
+| **5. Unified Model & MCP Service Gateways** | `fairliny-gateway`, `fairliny-registrar` | **Daemon / Sidecar (`Apache-2.0`, `stdio` / loopback `HTTP`)** | Forwarding-only LLM gateway with live metering hooks; fail-closed MCP union tool dispatcher. |
 
 ### Minimal `Cargo.toml` & Sidecar Composition Recipes
 
@@ -135,8 +129,8 @@ Silverboom is organized into **five composable product lines across thirteen rep
   //            "dimensions.aggregate"]}
   ```
 
-- **Lines 4 & 5 — Multi-Agent Strategy, Process Gates & Service Gateways (`AGPL-3.0` Runtime / Sidecar Boundary)**:
-  Hosts compatible with `AGPL-3.0-or-later` can embed `acativa`, `aor`, `fairliny-gateway`, and `fairliny-registrar` directly as Rust libraries. Permissive or commercial hosts preserve license isolation by spawning `acativa serve`, `aor serve`, or `fairliny serve` over their documented NDJSON `stdio` sidecar interfaces, or by running `flr serve`/`flr service` behind its authenticated loopback boundary reached through `flr connector` (or embedding `acativa-sdk` / `acativa-wasm`).
+- **Lines 4 & 5 — Multi-Agent Strategy, Process Gates & Service Gateways**:
+  Hosts can embed the Rust libraries or run `acativa serve`, `aor serve` and `fairliny serve` over their respective NDJSON interfaces. For the MCP catalog, use `flr connector` to reach the local service. Check the license of the specific version you install, as older releases may differ.
 
 ---
 
@@ -186,7 +180,7 @@ The `{model}`, `{effort}`, `{permission}` and `{instructions}` placeholders reso
 To serve the registry from Step 1 instead, run `va serve --data-root "$HOME/.virtual-agent" --adapter-bin "$PWD/target/release/a4aa"` from the adapter checkout.
 
 ### Step 3: Unify Local MCP Tools with Fairliny-Registrar
-Aggregate multiple Model Context Protocol (MCP) servers into a single authenticated loopback endpoint:
+A host exposes a single MCP endpoint for registered tools. AwP carries the connector settings in the profile. When VA opens the session, the agent can discover and call tools through that connector. The model endpoint remains a separate setting.
 
 ```sh
 cd ../Fairliny-Registrar && cargo build --release
@@ -562,7 +556,7 @@ Explore the comprehensive guides tailored to your specific integration needs:
    - *Scenario 6: Mobile Chat-Ops* — Telegram messenger channel bridging for remote agents.
 
 2. **[Infrastructure Component Matrix (infrastructure-matrix.md)](infrastructure-matrix.md)**
-   Deep technical reference for all 13 member repositories, detailing user problems solved, architectural synergies, configuration schemas, and error behaviors across the Agent, Runtime, and Shared layers.
+   Deep technical reference for all 15 member repositories, detailing user problems solved, architectural synergies, configuration schemas, and error behaviors across operations, engines, access, agent services and the system layer.
 
 3. **[CLI, Wire Protocols & Extension Ports (cli-and-protocols.md)](cli-and-protocols.md)**
    Exhaustive command-line options for the ten shipped CLIs (`acativa`, `acop`, `a4aa`, `a4aa-dsh`, `ahe`, `aor`, `awp`, `fairliny`, `flr`, `va`), specifications for the NDJSON/JSON-RPC sidecar protocols, extension port traits, and environment variable references.

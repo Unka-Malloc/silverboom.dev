@@ -1,16 +1,16 @@
 # Silverboom
 
-Public portal for the Silverboom agent-infrastructure matrix (`https://silverboom.dev`) — thirteen Rust crates that connect, supervise, secure, meter, and orchestrate autonomous AI agents as one composable system.
+The [Silverboom portal](https://silverboom.dev) maps 15 Rust projects across five layers under [Sublica’s Orditela host kernel](https://github.com/Sublica/Orditela). The bracket marks the architectural scope of a host. Arrows show specific connections. Metera observes all five layers. Select a project to see its direct integrations and how a host application can combine it with other projects.
 
 ## Run
 
-No build step is required. Serve the repository root with any static file server:
+The homepage runs without a build step. Serve the repository root with a static file server.
 
 ```sh
 python3 -m http.server 8000
 ```
 
-Then open <http://localhost:8000>. `index.html`, `site.css`, `site.js`, `favicon.svg`, and `assets/fonts/` are referenced as root-relative paths.
+Open <http://localhost:8000>. To preview the documentation as well, use `jekyll serve` with the GitHub Pages plugins and open <http://localhost:4000>.
 
 ## Publication
 
