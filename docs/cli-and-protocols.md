@@ -47,7 +47,7 @@ Technical reference for the command-line interfaces, wire/sidecar protocols, Rus
 
 ---
 
-### 3. `a4aa` — Adapter For All Agents Supervisor
+### 3. `a4aa` — Adapters For All Agents Supervisor
 - **Binary Location**: `Adapter-For-All-Agents/src/bin/a4aa.rs`
 - **Purpose**: Supervise agent processes over ACP, RPC, CLI and serve lanes.
 - **Commands**:
@@ -69,7 +69,7 @@ Technical reference for the command-line interfaces, wire/sidecar protocols, Rus
 
 ---
 
-### 5. `aor` — AgentOps-Runtime Process Gate Evaluator
+### 5. `aor` — AgentOps Runtime Process Gate Evaluator
 - **Binary Location**: `AgentOps-Runtime/crates/aor-runtime/src/bin/aor.rs`
 - **Purpose**: Development process gate enforcement, observations, and audit chains. Put launch options before the command: `aor --data-dir <absolute-dir> --config <file> serve`. The data directory defaults to `~/.agentops`. Its `config.json` is optional, but a file explicitly selected with `--config` must exist. `storage.database` defaults to `agentops.db` and resolves relative to the data directory unless absolute.
 - **Commands**:
@@ -94,7 +94,7 @@ Technical reference for the command-line interfaces, wire/sidecar protocols, Rus
 
 ---
 
-### 6. `awp` — Agents-With-Profiles CLI
+### 6. `awp` — Agents With Profiles CLI
 - **Binary Location**: `Agents-With-Profiles/src/bin/awp.rs`
 - **Purpose**: Registry document tooling and profiled agent runner.
 - **Commands**:
@@ -111,7 +111,7 @@ Technical reference for the command-line interfaces, wire/sidecar protocols, Rus
 
 ### 7. `fairliny` — Unified Model Gateway
 - **Binary Location**: `Fairliny-Gateway/src/bin/fairliny.rs`
-- **Purpose**: Forwarding-only model sidecar aggregating A4MP adapters, Credential-Lease leases, and Metera accounting.
+- **Purpose**: Forwarding-only model sidecar aggregating A4MP adapters, Credential Lease leases, and Metera accounting.
 - **Commands**:
   | Subcommand | Description | Key Flags |
   |---|---|---|
@@ -119,7 +119,7 @@ Technical reference for the command-line interfaces, wire/sidecar protocols, Rus
 
 ---
 
-### 8. `flr` — Fairliny-Registrar MCP Catalog Dispatcher
+### 8. `flr` — Fairliny Registrar MCP Catalog Dispatcher
 - **Binary Location**: `Fairliny-Registrar/src/bin/flr.rs`
 - **Purpose**: Registration-based MCP service daemon and stdio connector.
 - **Commands**:
@@ -287,7 +287,7 @@ Use this request with the standard `serve` protocol to inspect the engine and it
 
 ## Part 4: Configuration Formats & Schemas
 
-### 1. `services.toml` (`Fairliny-Registrar`)
+### 1. `services.toml` (Fairliny Registrar)
 ```toml
 [server]
 name = "mcp-gateway"
@@ -337,7 +337,7 @@ input_schema_json = '{"type":"object","additionalProperties":false,"properties":
   {"jsonrpc":"2.0","id":2,"result":{"content":[{"type":"text","text":"{...}"}],"structuredContent":{"args":["echo","{\"name\":\"github_list_repos\",\"arguments\":{},\"caller\":{\"providerId\":\"claude-code\"}}"],"request":{"name":"github_list_repos","arguments":{},"caller":{"providerId":"claude-code"}},"marker":"github"},"isError":false}}
   ```
 
-### 2. `CredentialHandoff` (`Credential-Lease`)
+### 2. `CredentialHandoff` (Credential Lease)
 The serialized handoff document (a closed, secret-bearing JSON object bounded by `MAX_HANDOFF_DOC_BYTES` — about 2.1 MB):
 ```json
 {
@@ -356,7 +356,7 @@ The serialized handoff document (a closed, secret-bearing JSON object bounded by
 ```
 The parser rejects duplicate keys, unknown fields and oversized payloads. It cannot detect a copy or an edit that still meets the schema and field constraints. The receiver sets its own deadline from `leaseDurationSeconds`, so a copy can still work while the credentials and epoch remain valid. `--handoff-fd` keeps credential bytes out of files, arguments and environment variables, but a reader can copy them. Enforce the scope table and deadline, and rotate the shared epoch to revoke all leases and copies at once.
 
-### 3. `routes.json` (`Fairliny-Gateway`)
+### 3. `routes.json` (Fairliny Gateway)
 ```json
 {
   "upstreamDeadlineSecs": 30,

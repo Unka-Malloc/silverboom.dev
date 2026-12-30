@@ -12,15 +12,15 @@ Silverboom brings together 15 Rust projects for building and running AI agents. 
 ## Host kernel and five infrastructure layers
 {: id="architectural-model-two-directions-one-foundation"}
 
-[Orditela](infrastructure-matrix.md#orditela) is Sublica’s embeddable Agent OS kernel. The bracket above Fairliny, AgentOps-Runtime and Metera groups three roles a host can coordinate across the stack. See [the capability index](https://github.com/Sublica/Orditela/blob/main/docs/capabilities.md) for the integrations built into the current prototype.
+[Orditela](infrastructure-matrix.md#orditela) is Sublica’s embeddable Agent OS kernel. The bracket above Fairliny Gateway, AgentOps Runtime and Metera groups three roles a host can coordinate across the stack. See [the capability index](https://github.com/Sublica/Orditela/blob/main/docs/capabilities.md) for the integrations built into the current prototype.
 
 The left column groups the model gateway, the MCP registrar and credential leases. The center follows a virtual agent through a workflow. Metera observes all five layers from the right.
 
 ### 1. Operations
 {: id="1-capabilities-up-agent-layer"}
 
-- **Fairliny-Gateway (FL)** routes model requests. Set the model endpoint in your agent or another compatible application to the gateway URL provided by your host. The host exposes the URL and connects to `fairliny serve` over standard input and output.
-- **AgentOps-Runtime (AOR)** aggregates workflow, rule and goal checks. A host supplies results from the three engines, lifecycle events from AHE and saved evidence from ACOP. The host acts on the resulting gate decisions.
+- **Fairliny Gateway (FL)** routes model requests. Set the model endpoint in your agent or another compatible application to the gateway URL provided by your host. The host exposes the URL and connects to `fairliny serve` over standard input and output.
+- **AgentOps Runtime (AOR)** aggregates workflow, rule and goal checks. A host supplies results from the three engines, lifecycle events from AHE and saved evidence from ACOP. The host acts on the resulting gate decisions.
 - **Metera (MT)** reports usage, account balances and quotas. Its observation column spans the stack. Select Metera to see the underlying crate connections.
 
 ### 2. Engines
@@ -40,7 +40,7 @@ These engines are peers. A host can supply a read-only baseline and goal from Te
 ### 4. Agent services
 {: id="3-shared-foundation"}
 
-- **Fairliny-Registrar (FLR)** publishes a searchable MCP tool catalog. It checks the caller and routes each tool request to its registered backend. The map shows **FLR → VA** because the running session consumes those tools.
+- **Fairliny Registrar (FLR)** publishes a searchable MCP tool catalog. It checks the caller and routes each tool request to its registered backend. The map shows **FLR → VA** because the running session consumes those tools.
 - **Agent Hook Engine (AHE)** installs and evaluates lifecycle hooks and supplies observations during a run.
 - **Agents With Profiles (AwP)** applies the model, persona, environment and MCP server settings to a base agent. VA uses that configuration when opening a session.
 - **Agent Context Operators (ACOP)** reads, searches, redacts and converts saved conversation artifacts.
@@ -50,9 +50,9 @@ These engines are peers. A host can supply a read-only baseline and goal from Te
 Connect to messaging channels, agents and model providers. Give processes scoped access to credentials.
 
 - **`A4MC`**: Multi-channel messenger adapter bridging Telegram, Slack, Discord, and signed webhooks onto normalized channel contracts.
-- **`Adapter-For-All-Agents` (A4AA)**: Universal adapter sidecar across ACP (Agent Client Protocol 3.x), RPC, CLI, and serve lanes with PTY process supervision.
-- **`Adapters-For-Model-Providers` (A4MP)**: Type-safe SDK with ~240 provider profiles and wire codecs for OpenAI and Anthropic dialects.
-- **`Credential-Lease` (CL)**: Ephemeral, process-bound, revocable credential leases backed by OS Keychain custody.
+- **Adapters For All Agents (A4AA)**: Universal adapter sidecar across ACP (Agent Client Protocol 3.x), RPC, CLI, and serve lanes with PTY process supervision.
+- **Adapters For Model Providers (A4MP)**: Type-safe SDK with ~240 provider profiles and wire codecs for OpenAI and Anthropic dialects.
+- **Credential Lease (CL)**: Ephemeral, process-bound, revocable credential leases backed by OS Keychain custody.
 
 ---
 
@@ -139,14 +139,14 @@ Silverboom is organized into **five composable product lines across fifteen repo
 Get up and running with Silverboom's core capabilities in five simple steps.
 
 ### Prerequisites
-- **Rust Toolchain**: Rust 1.85+ for most crates (1.89+ for `Credential-Lease`; 1.95+ for `Acativa`, `Fairliny-Gateway`, `Fairliny-Registrar`, `Metera`, `A4MC`).
+- **Rust Toolchain**: Rust 1.85+ for most crates (1.89+ for Credential Lease; 1.95+ for Acativa, Fairliny Gateway, Fairliny Registrar, Metera, Adapters For Messenger Channels).
 - **macOS / Linux**: Terminal environment with standard Unix utilities (`bash`, `zsh`, `curl`).
 
 ### Step 1: Probe Your Machine and Initialize Profile Custody
 Detect existing agent CLIs (Claude Code, Cursor, Codex, OpenCode, Pi) and create a tamper-sealed registry:
 
 ```sh
-# Build and run the Virtual-Agent custody CLI
+# Build and run the Virtual Agent custody CLI
 cd Virtual-Agent && cargo build --release
 alias va="$PWD/target/release/va"
 
@@ -179,7 +179,7 @@ The `{model}`, `{effort}`, `{permission}` and `{instructions}` placeholders reso
 
 To serve the registry from Step 1 instead, run `va serve --data-root "$HOME/.virtual-agent" --adapter-bin "$PWD/target/release/a4aa"` from the adapter checkout.
 
-### Step 3: Unify Local MCP Tools with Fairliny-Registrar
+### Step 3: Unify Local MCP Tools with Fairliny Registrar
 A host exposes a single MCP endpoint for registered tools. AwP carries the connector settings in the profile. When VA opens the session, the agent can discover and call tools through that connector. The model endpoint remains a separate setting.
 
 ```sh

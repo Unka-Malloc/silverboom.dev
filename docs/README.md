@@ -30,11 +30,11 @@ The `silverboom.dev` homepage is a single static page (`index.html`), while GitH
 - `package.json` / `package-lock.json` — pinned `@playwright/test` dependency.
 - `playwright.config.js` — serves the repository root on `127.0.0.1:8973` during test runs.
 
-Each project has one directory row and one entry in `#project-data`. The map reads project details, layer names and layer order from the directory. A4MC, A4AA, A4MP and Credential-Lease share the bottom row. Arrows run from the project supplying a capability to its consumer. Each entry declares `direct` crate links, `program` exchanges or `host` combinations. The `both` list marks reciprocal crate links on a single line. Both ends show the same explanation. The observer column and the kernel bracket span the stack. Their crate links appear in the inspector. The kernel’s `scope` lists the three operating roles under the bracket and is independent of the dependency links.
+Each project has one directory row and one entry in `#project-data`. The map reads project details, layer names and layer order from the directory. A4MC, A4AA, A4MP and Credential Lease share the bottom row. Arrows run from the project supplying a capability to its consumer. Each entry declares `direct` crate links, `program` exchanges or `host` combinations. The `both` list marks reciprocal crate links on a single line. Both ends show the same explanation. The observer column and the kernel bracket span the stack. Their crate links appear in the inspector. The kernel’s `scope` lists the three operating roles under the bracket and is independent of the dependency links.
 
 With the 15 Silverboom checkouts and Orditela available, run `python3 tests/check_dependencies.py` (Python 3.11+) to check crate links. The script reads tracked Cargo manifests, resolves workspace dependencies and aliases, and compares normal and build dependencies by package name. To select other checkouts, pass the parent directory of the Silverboom projects and then the path to the Orditela repository. It checks declared links across projects, including optional and platform-specific dependencies. It does not test runtime integrations or version compatibility.
 
-Silverboom project links point to `github.com/Unka-Malloc`. The separate host kernel links to `github.com/Sublica/Orditela`.
+All Silverboom project links and the separate Orditela host kernel point to `github.com/Sublica`.
 
 ---
 

@@ -93,11 +93,42 @@ test("directory rows, data, symbols and controls stay in parity", async ({ page 
   }
 });
 
+test("all sixteen projects publish unified full titles and Sublica GitHub links", async ({ page }) => {
+  await expect(page.locator("header a.button.github")).toHaveAttribute(
+    "href",
+    "https://github.com/Sublica",
+  );
+  const expected = {
+    orditela: ["Orditela", "https://github.com/Sublica/Orditela"],
+    fl: ["Fairliny Gateway", "https://github.com/Sublica/Fairliny"],
+    aor: ["AgentOps Runtime", "https://github.com/Sublica/AgentOps-Runtime"],
+    mt: ["Metera", "https://github.com/Sublica/Metera"],
+    nomosica: ["Nomosica", "https://github.com/Sublica/Nomosica"],
+    aca: ["Acativa", "https://github.com/Sublica/Acativa"],
+    telostate: ["Telostate", "https://github.com/Sublica/Telostate"],
+    va: ["Virtual Agent", "https://github.com/Sublica/Virtual-Agent"],
+    flr: ["Fairliny Registrar", "https://github.com/Sublica/Fairliny-Registrar"],
+    ahe: ["Agent Hook Engine", "https://github.com/Sublica/Agent-Hook-Engine"],
+    awp: ["Agents With Profiles", "https://github.com/Sublica/Agents-with-Profiles"],
+    acop: ["Agent Context Operators", "https://github.com/Sublica/Agent-Context-Operators"],
+    cl: ["Credential Lease", "https://github.com/Sublica/Credential-Lease"],
+    a4mp: ["Adapters For Model Providers", "https://github.com/Sublica/Adapters-for-Model-Providers"],
+    a4aa: ["Adapters For All Agents", "https://github.com/Sublica/Adapters-for-All-Agents"],
+    a4mc: ["Adapters For Messenger Channels", "https://github.com/Sublica/Adapters-for-Messenger-Channels"],
+  };
+  for (const [id, [title, repo]] of Object.entries(expected)) {
+    const titleEl = page.locator(`#project-${id} summary strong`);
+    await expect(titleEl).toHaveText(title);
+    expect(title).not.toContain("-");
+    await expect(page.locator(`#project-${id} a.repo`)).toHaveAttribute("href", repo);
+  }
+});
+
 test("AOR aggregates three peer engines plus transcript and hook inputs", async ({page}) => {
-  await expect(page.locator("#architecture-name")).toHaveText("AgentOps-Runtime");
+  await expect(page.locator("#architecture-name")).toHaveText("AgentOps Runtime");
   await expect(page.locator("#architecture-layer")).toHaveText("Operations");
   await expect(page.locator(selectButton("aor"))).toHaveClass(/is-selected/);
-  await expect(page.locator("#architecture-repo")).toHaveAttribute("href", "https://github.com/Unka-Malloc/AgentOps-Runtime");
+  await expect(page.locator("#architecture-repo")).toHaveAttribute("href", "https://github.com/Sublica/AgentOps-Runtime");
   await expect(page.locator(".map-connections.active")).toHaveCount(5);
   for (const from of [...stack.engines, "ahe", "acop"]) {
     const link = page.locator(`.map-connections.active.host[data-from="${from}"][data-to="aor"]`);
@@ -129,10 +160,10 @@ test("VA and AwP share a vertical axis and a straight direct connection", async 
 
 test("A4AA is still selectable in the system layer", async ({page}) => {
   await page.locator(selectButton("a4aa")).click();
-  await expect(page.locator("#architecture-name")).toHaveText("Adapter For All Agents");
+  await expect(page.locator("#architecture-name")).toHaveText("Adapters For All Agents");
   await expect(page.locator("#architecture-layer")).toHaveText("System layer");
   await expect(page.locator("#architecture-repo")).toHaveAttribute(
-    "href", "https://github.com/Unka-Malloc/Adapters-for-All-Agents");
+    "href", "https://github.com/Sublica/Adapters-for-All-Agents");
   await expect(page.locator(selectButton("a4aa"))).toHaveClass(/is-selected/);
 });
 
@@ -165,7 +196,7 @@ test("layer filter narrows the directory and rewrites the count", async ({ page 
 test("search narrows by code, name, role or layer text", async ({ page }) => {
   // when the visitor searches a lease-related term
   await page.locator("#project-search").fill("process-bound");
-  // then only Credential-Lease remains
+  // then only Credential Lease remains
   await expect(page.locator(`${rows}:visible`)).toHaveCount(1);
   await expect(page.locator(`${rows}[data-project-row="cl"]`)).toBeVisible();
   await expect(page.locator("#results-count")).toHaveText("1 project matching your search");
@@ -232,7 +263,7 @@ test("Metera is selectable and searchable under operations", async ({ page }) =>
   await expect(page.locator("#architecture-layer")).toHaveText("Operations");
   await expect(page.locator("#architecture-repo")).toHaveAttribute(
     "href",
-    "https://github.com/Unka-Malloc/Metera",
+    "https://github.com/Sublica/Metera",
   );
   await expect(page.locator("#project-mt")).toHaveAttribute("open", "");
   await page.locator('[data-filter="tools"]').click();
@@ -257,15 +288,15 @@ test("Metera is selectable and searchable under operations", async ({ page }) =>
   expect(projectIds).not.toContain("gitvault");
 });
 
-test("Fairliny-Gateway is selectable and searchable under operations", async ({ page }) => {
+test("Fairliny Gateway is selectable and searchable under operations", async ({ page }) => {
   const flowNode = page.locator('button.flow-node[data-select-project="fl"]').first();
-  await expect(flowNode.locator(".flow-copy span")).toHaveText("Fairliny-Gateway");
+  await expect(flowNode.locator(".flow-copy span")).toHaveText("Fairliny Gateway");
   await page.locator(selectButton("fl")).click();
-  await expect(page.locator("#architecture-name")).toHaveText("Fairliny-Gateway");
+  await expect(page.locator("#architecture-name")).toHaveText("Fairliny Gateway");
   await expect(page.locator("#architecture-layer")).toHaveText("Operations");
   await expect(page.locator("#architecture-repo")).toHaveAttribute(
     "href",
-    "https://github.com/Unka-Malloc/Fairliny",
+    "https://github.com/Sublica/Fairliny",
   );
   await expect(page.locator("#project-fl")).toHaveAttribute("open", "");
   await page.locator('[data-filter="tools"]').click();
@@ -275,7 +306,7 @@ test("Fairliny-Gateway is selectable and searchable under operations", async ({ 
   await expect(page.locator("#project-fl")).toBeVisible();
 });
 
-test("A4MC and Credential-Lease share the system layer", async ({ page }) => {
+test("A4MC and Credential Lease share the system layer", async ({ page }) => {
   await page.locator(selectButton("a4mc")).click();
   await expect(page.locator("#architecture-name")).toHaveText(
     "Adapters For Messenger Channels",
@@ -283,7 +314,7 @@ test("A4MC and Credential-Lease share the system layer", async ({ page }) => {
   await expect(page.locator("#architecture-layer")).toHaveText("System layer");
   await expect(page.locator("#architecture-repo")).toHaveAttribute(
     "href",
-    "https://github.com/Unka-Malloc/Adapters-for-Messenger-Channels",
+    "https://github.com/Sublica/Adapters-for-Messenger-Channels",
   );
   await expect(page.locator("#project-a4mc")).toHaveAttribute("open", "");
   await page.locator('[data-filter="system"]').click();
@@ -506,7 +537,7 @@ test("engine filter and project links include Nomosica and Telostate", async ({p
     await expect(page.locator(rows + ":visible")).toHaveCount(1);
     await page.locator("#project-" + id + " summary").click();
     await expect(page.locator("#architecture-name")).toHaveText(name);
-    await expect(page.locator("#architecture-repo")).toHaveAttribute("href", "https://github.com/Unka-Malloc/" + name);
+    await expect(page.locator("#architecture-repo")).toHaveAttribute("href", "https://github.com/Sublica/" + name);
     await expect(page.locator("#project-" + id + " a[href^='docs/']")).toHaveAttribute("href", "docs/infrastructure-matrix.html#" + id);
     await expect(page.locator(selectButton("aor"))).toHaveClass(/related/);
   }
@@ -588,8 +619,10 @@ test("Orditela spans the three operating columns without inventing crate links",
   await expect(page.locator("#architecture-name")).toHaveText("Orditela");
   await expect(page.locator("#architecture-repo")).toHaveAttribute("href", "https://github.com/Sublica/Orditela");
   await expect(overview.locator("button")).toHaveCount(3);
-  await expect(page.locator("#relations button")).toHaveCount(1);
-  await expect(page.locator('#relations [data-select-project="a4aa"]')).toBeVisible();
+  await expect(page.locator("#relations button")).toHaveCount(8);
+  for (const dep of ["a4aa", "aca", "ahe", "aor", "awp", "nomosica", "telostate", "va"]) {
+    await expect(page.locator(`#relations [data-select-project="${dep}"]`)).toBeVisible();
+  }
   for (const id of stack.tools) await expect(page.locator(selectButton(id))).toHaveClass(/in-scope/);
   await overview.locator('[data-select-project="aor"]').click();
   await expect(overview).toBeHidden();

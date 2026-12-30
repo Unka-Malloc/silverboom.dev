@@ -13,21 +13,21 @@ The directory covers one external host kernel and 15 Silverboom projects. Operat
 | Project Name | Code | Layer | Crates & Packages | Primary Binary / Role | License |
 |---|---|---|---|---|---|
 | [Orditela](#orditela) | `orditela` | Host kernel | `orditela-core`, `orditela-sdk`, `orditela-local` | Embeddable Agent OS kernel from Sublica | Apache-2.0 |
-| [Fairliny-Gateway](#8-fairliny-gateway-fl) | `FL` | Operations | `fairliny-gateway` | `fairliny` CLI / Unified model gateway with live metering | Apache-2.0 |
-| [AgentOps-Runtime](#7-agentops-runtime-aor) | `AOR` | Operations | `aor`, `aor-runtime`, `aor-store`, `aor-migrate`, 8 gate crates | `aor` CLI / Registered development workflow process gates | Apache-2.0 |
+| [Fairliny Gateway](#8-fairliny-gateway-fl) | `FL` | Operations | `fairliny-gateway` | `fairliny` CLI / Unified model gateway with live metering | Apache-2.0 |
+| [AgentOps Runtime](#7-agentops-runtime-aor) | `AOR` | Operations | `aor`, `aor-runtime`, `aor-store`, `aor-migrate`, 8 gate crates | `aor` CLI / Registered development workflow process gates | Apache-2.0 |
 | [Metera](#12-metera-mt) | `MT` | Operations | 7 crates (token/balance detectors, `agent-statistics`, `collection-store`, `acop-usage-source`, `metera-sdk`, `metera-wasm`) | Usage metering, token parsing, and journal accounting | Apache-2.0 |
 | [Nomosica](#nomosica) | `nomosica` | Engines | `nomosica`, Go SDK | Rules, probes and hook programs | Apache-2.0 |
 | [Acativa](#6-acativa-aca) | `ACA` | Engines | `acativa`, `acativa-sdk`, `acativa-wasm` | `acativa` CLI / Strategy compiler & SQLite state engine | Apache-2.0 |
 | [Telostate](#telostate) | `telostate` | Engines | `telostate`, Go SDK | Dialogue state and evidence for goal closure | Apache-2.0 |
-| [Virtual-Agent](#1-virtual-agent-va) | `VA` | Access | `virtual-agent` | `va` CLI / Profile custody & failover session facade | Apache-2.0 |
-| [Fairliny-Registrar](#9-fairliny-registrar-flr) | `FLR` | Agent services | `fairliny-registrar` | `flr` CLI / MCP union catalog dispatcher & daemon | Apache-2.0 |
-| [Hook-Engine](#4-hook-engine-ahe) | `AHE` | Agent services | `ahe` | `ahe` CLI / Lifecycle hook DSL & harness planner | Apache-2.0 |
-| [Agents-With-Profiles](#2-agents-with-profiles-awp) | `AwP` | Agent services | `agents-with-profiles` | `awp` CLI & lib / Declarative virtual agent definitions | Apache-2.0 |
-| [Agent-Context-Operators](#13-agent-context-operators-acop) | `ACOP` | Agent services | `acop`, `acop-cli`, `acop-usage-core`, 13 codec crates | `acop` CLI / Offline conversation forensics, transforms & redaction | Apache-2.0 |
-| [Credential-Lease](#11-credential-lease-cl) | `CL` | System layer | `credential-lease`, `credential-lease-keychain` | Ephemeral, revocable, process-bound credential leases | Apache-2.0 |
-| [Adapters-For-Model-Providers](#10-adapters-for-model-providers-a4mp) | `A4MP` | System layer | `a4mp` | Common model provider access layer (~240 catalog profiles) | Apache-2.0 |
-| [Adapter-For-All-Agents](#3-adapter-for-all-agents-a4aa) | `A4AA` | System layer | `a4aa`, `a4aa-dialects`, `a4aa-dsh`, 17 dialect crates | `a4aa` CLI / Process supervision sidecar across ACP/RPC/CLI/serve | Apache-2.0 |
-| [Adapters-for-Messenger-Channels](#5-adapters-for-messenger-channels-a4mc) | `A4MC` | System layer | `a4mc`, `a4mc-telegram`, `a4mc-discord`, `a4mc-slack`, `a4mc-webhook` | Messenger channel contract & per-platform dialect crates | Apache-2.0 |
+| [Virtual Agent](#1-virtual-agent-va) | `VA` | Access | `virtual-agent` | `va` CLI / Profile custody & failover session facade | Apache-2.0 |
+| [Fairliny Registrar](#9-fairliny-registrar-flr) | `FLR` | Agent services | `fairliny-registrar` | `flr` CLI / MCP union catalog dispatcher & daemon | Apache-2.0 |
+| [Agent Hook Engine](#4-hook-engine-ahe) | `AHE` | Agent services | `ahe` | `ahe` CLI / Lifecycle hook DSL & harness planner | Apache-2.0 |
+| [Agents With Profiles](#2-agents-with-profiles-awp) | `AwP` | Agent services | `agents-with-profiles` | `awp` CLI & lib / Declarative virtual agent definitions | Apache-2.0 |
+| [Agent Context Operators](#13-agent-context-operators-acop) | `ACOP` | Agent services | `acop`, `acop-cli`, `acop-usage-core`, 13 codec crates | `acop` CLI / Offline conversation forensics, transforms & redaction | Apache-2.0 |
+| [Credential Lease](#11-credential-lease-cl) | `CL` | System layer | `credential-lease`, `credential-lease-keychain` | Ephemeral, revocable, process-bound credential leases | Apache-2.0 |
+| [Adapters For Model Providers](#10-adapters-for-model-providers-a4mp) | `A4MP` | System layer | `a4mp` | Common model provider access layer (~240 catalog profiles) | Apache-2.0 |
+| [Adapters For All Agents](#3-adapter-for-all-agents-a4aa) | `A4AA` | System layer | `a4aa`, `a4aa-dialects`, `a4aa-dsh`, 17 dialect crates | `a4aa` CLI / Process supervision sidecar across ACP/RPC/CLI/serve | Apache-2.0 |
+| [Adapters For Messenger Channels](#5-adapters-for-messenger-channels-a4mc) | `A4MC` | System layer | `a4mc`, `a4mc-telegram`, `a4mc-discord`, `a4mc-slack`, `a4mc-webhook` | Messenger channel contract & per-platform dialect crates | Apache-2.0 |
 
 ## How to read the connections
 {: id="connections"}
@@ -38,40 +38,42 @@ Each arrow runs from the provider to the project that uses its capability. For e
 |---|---|---|
 | Crate | Code imported by a project | Cargo manifests and imports |
 | Via host | Requests, observations or evidence passed by a host | Host ports, events and gate contracts |
-| Hook program | A JSON program emitted by Nomosica and understood by AHE | [Nomosica compiler](https://github.com/Unka-Malloc/Nomosica/blob/main/crates/nomosica/src/ahe_bridge.rs) |
+| Hook program | A JSON program emitted by Nomosica and understood by AHE | [Nomosica compiler](https://github.com/Sublica/Nomosica/blob/main/crates/nomosica/src/ahe_bridge.rs) |
 
 ### The central agent path
 
-A4AA supplies native agent capabilities to AwP. VA manages the resulting profiles and exposes configured sessions. In the illustrated host composition, Acativa schedules a virtual agent through the [actor turn interface](https://github.com/Unka-Malloc/Acativa/blob/main/crates/acativa/src/runtime/service.rs). The host binds the actor to a [VA session](https://github.com/Unka-Malloc/Virtual-Agent/blob/main/README.md). AOR checks the workflow evidence.
+A4AA supplies native agent capabilities to AwP. VA manages the resulting profiles and exposes configured sessions. In the illustrated host composition, Acativa schedules a virtual agent through the [actor turn interface](https://github.com/Sublica/Acativa/blob/main/crates/acativa/src/runtime/service.rs). The host binds the actor to a [VA session](https://github.com/Sublica/Virtual-Agent/blob/main/README.md). AOR checks the workflow evidence.
 
 The left column groups model routing, tool registration and credential access. Metera’s separate column represents observation across the stack. Its crate dependencies remain available in the project inspector.
 
 ### Model requests and MCP tools
 
-**Fairliny-Gateway** forwards model requests. Set the gateway URL supplied by the host as the model endpoint in any compatible agent or app. The client can use Fairliny independently of AwP.
+**Fairliny Gateway** forwards model requests. Set the gateway URL supplied by the host as the model endpoint in any compatible agent or app. The client can use Fairliny independently of AwP.
 
-**Fairliny-Registrar → Virtual Agent** describes MCP tool use. AwP prepares the profile’s MCP configuration. [VA checks the session configuration](https://github.com/Unka-Malloc/Virtual-Agent/blob/main/src/verify.rs) and starts the selected agent. The agent issues the tool call through the [FLR connector](https://github.com/Unka-Malloc/Fairliny-Registrar/blob/main/docs/integration-modes.md), and the Registrar dispatches it to the appropriate backend. The dashed arrow shows a host connection.
+**Fairliny Registrar → Virtual Agent** describes MCP tool use. AwP prepares the profile’s MCP configuration. [VA checks the session configuration](https://github.com/Sublica/Virtual-Agent/blob/main/src/verify.rs) and starts the selected agent. The agent issues the tool call through the [FLR connector](https://github.com/Sublica/Fairliny-Registrar/blob/main/docs/integration-modes.md), and the Registrar dispatches it to the appropriate backend. The dashed arrow shows a host connection.
 
-### What reaches AgentOps-Runtime
+### What reaches AgentOps Runtime
 
 Acativa, Nomosica and Telostate provide workflow steps, rule outcomes and goal evidence respectively. Two other sources serve different purposes. AHE reports events during a session. ACOP reads conversation artifacts already saved by agents. The host selects the relevant records and passes them to the gates.
 
-The [AOR runtime manifest](https://github.com/Unka-Malloc/AgentOps-Runtime/blob/main/crates/aor-runtime/Cargo.toml) assembles gate and store crates. The five arrows into AOR show how a host supplies inputs through the [runtime interface](https://github.com/Unka-Malloc/AgentOps-Runtime/blob/main/docs/integration-modes.md).
+The [AOR runtime manifest](https://github.com/Sublica/AgentOps-Runtime/blob/main/crates/aor-runtime/Cargo.toml) assembles gate and store crates. The five arrows into AOR show how a host supplies inputs through the [runtime interface](https://github.com/Sublica/AgentOps-Runtime/blob/main/docs/integration-modes.md).
 
 ### Cross-project crate dependencies
 
 | Consumer | Imports from other projects |
 |---|---|
-| Orditela SDK | A4AA and the Codex and Claude adapters on macOS and Linux |
+| Orditela SDK | A4AA (including Codex and Claude on macOS and Linux), AwP, VA and AHE (`core-runner`), plus AOR, Acativa, Telostate and Nomosica (`agentops`) |
 | VA | AwP profiles and A4AA capabilities |
 | AwP | A4AA agent descriptions |
 | AHE | A4AA native hook support |
 | ACOP | A4AA artifact definitions and agent-specific descriptors |
 | A4AA | Metera’s `token-usage-detector` |
-| Metera | ACOP conversation records and [Acativa’s usage ledger](https://github.com/Unka-Malloc/Metera/blob/main/crates/agent-statistics/src/journal.rs) |
-| Fairliny-Gateway | A4MP, Credential-Lease and Metera’s statistics, collection and detector crates |
+| Metera | ACOP conversation records and [Acativa’s usage ledger](https://github.com/Sublica/Metera/blob/main/crates/agent-statistics/src/journal.rs) |
+| Fairliny Gateway | A4MP, Credential Lease and Metera’s statistics, collection and detector crates |
 
-A4AA, ACOP and Metera share the [`acop-usage-core` crate](https://github.com/Unka-Malloc/Agent-Context-Operators/blob/main/crates/acop-usage-core/Cargo.toml) for usage records. It lives in the ACOP repository and works independently of the `acop` library. [A4AA](https://github.com/Unka-Malloc/Adapters-for-All-Agents/blob/main/Cargo.toml) imports neither `acop` nor `ahe`.
+A4AA, ACOP and Metera share the [`acop-usage-core` crate](https://github.com/Sublica/Agent-Context-Operators/blob/main/crates/acop-usage-core/Cargo.toml) for usage records. It lives in the ACOP repository and works independently of the `acop` library. [A4AA](https://github.com/Sublica/Adapters-for-All-Agents/blob/main/Cargo.toml) imports neither `acop` nor `ahe`.
+
+AHE, AOR and Orditela share the [`aor-defense-core` crate](https://github.com/Sublica/AgentOps-Runtime/blob/main/crates/aor-defense-core/Cargo.toml) for pure shell, self-tamper and hook-outcome defense primitives. It lives in the AgentOps Runtime repository with zero internal workspace dependencies.
 
 ---
 
@@ -80,20 +82,20 @@ A4AA, ACOP and Metera share the [`acop-usage-core` crate](https://github.com/Unk
 
 [Orditela](https://github.com/Sublica/Orditela) is an embeddable Agent OS kernel prototype maintained by Sublica. A host uses it to assign work, check access and record outcomes.
 
-The map’s bracket spans model access (Fairliny), workflow checks (AgentOps-Runtime) and observation (Metera). It describes the scope of the architecture. Deployments choose their own service connections.
+The map’s bracket spans model access (Fairliny Gateway), workflow checks (AgentOps Runtime) and observation (Metera). It describes the scope of the architecture. Deployments choose their own service connections.
 
-The [SDK manifest](https://github.com/Sublica/Orditela/blob/main/crates/orditela-sdk/Cargo.toml) declares A4AA and its Codex and Claude adapters on macOS and Linux. The [framework guide](https://github.com/Sublica/Orditela/blob/main/docs/framework.md) documents embedded coordination. The [capability index](https://github.com/Sublica/Orditela/blob/main/docs/capabilities.md) lists token detection through A4AA as an indirect capability. Running Orditela alone does not start the Fairliny gateway, AOR or a full Metera accounting service.
+The [SDK manifest](https://github.com/Sublica/Orditela/blob/main/crates/orditela-sdk/Cargo.toml) declares optional crate dependencies for `core-runner` (Adapters For All Agents, Agents With Profiles, Virtual Agent and Agent Hook Engine, plus Codex and Claude adapters on macOS and Linux) and `agentops` (AgentOps Runtime, Acativa, Telostate and Nomosica). The [framework guide](https://github.com/Sublica/Orditela/blob/main/docs/framework.md) documents embedded coordination. The [capability index](https://github.com/Sublica/Orditela/blob/main/docs/capabilities.md) lists token detection through A4AA as an indirect capability. Running Orditela alone does not start the Fairliny Gateway, AOR or a full Metera accounting service.
 
 ---
 
 ## 1. Operations
 {: id="1-agent-layer-capabilities-up"}
 
-### Fairliny-Gateway (`fl`)
+### Fairliny Gateway (`fl`)
 {: id="8-fairliny-gateway-fl"}
 - **Code**: `FL`
 - **License**: Apache-2.0
-- **Repository**: [github.com/Unka-Malloc/Fairliny](https://github.com/Unka-Malloc/Fairliny)
+- **Repository**: [github.com/Sublica/Fairliny](https://github.com/Sublica/Fairliny)
 - **User Problem Solved**:
   Agents require access to diverse LLM providers (Anthropic, OpenAI, DeepSeek, Bedrock), but configuring individual API keys in each agent harness leads to credential leaks, inconsistent retry policies, and zero centralized usage visibility.
 - **Key Capabilities**:
@@ -109,11 +111,11 @@ The [SDK manifest](https://github.com/Sublica/Orditela/blob/main/crates/orditela
 
 ---
 
-### AgentOps-Runtime (`aor`)
+### AgentOps Runtime (`aor`)
 {: id="7-agentops-runtime-aor"}
 - **Code**: `AOR`
 - **License**: Apache-2.0
-- **Repository**: [github.com/Unka-Malloc/AgentOps-Runtime](https://github.com/Unka-Malloc/AgentOps-Runtime)
+- **Repository**: [github.com/Sublica/AgentOps-Runtime](https://github.com/Sublica/AgentOps-Runtime)
 - **User Problem Solved**:
   Autonomous agents often suffer from "hallucinated completion": an agent claims code is working without running tests, or submits code that regresses existing benchmarks.
 - **Key Capabilities**:
@@ -135,7 +137,7 @@ The [SDK manifest](https://github.com/Sublica/Orditela/blob/main/crates/orditela
 {: id="12-metera-mt"}
 - **Code**: `MT`
 - **License**: Apache-2.0
-- **Repository**: [github.com/Unka-Malloc/Metera](https://github.com/Unka-Malloc/Metera)
+- **Repository**: [github.com/Sublica/Metera](https://github.com/Sublica/Metera)
 - **User Problem Solved**:
   Tracking token costs across multiple providers and agents is notoriously inaccurate due to differing tokenization algorithms, prompt caching discounts, and reasoning token overheads.
 - **Key Capabilities**:
@@ -155,7 +157,7 @@ The [SDK manifest](https://github.com/Sublica/Orditela/blob/main/crates/orditela
 ### Nomosica
 {: id="nomosica"}
 
-[Nomosica on GitHub](https://github.com/Unka-Malloc/Nomosica) · Apache-2.0
+[Nomosica on GitHub](https://github.com/Sublica/Nomosica) · Apache-2.0
 
 Nomosica measures whether rules and probes help a task reach its goal. A host supplies a reference baseline, a goal and observed outcomes. Nomosica evaluates the results, changes the lifecycle of rules and probes, and exports active rules as prompt instructions and AHE programs.
 
@@ -167,7 +169,7 @@ The Rust library and Go client use the same operation vocabulary. Run `nomosica 
 {: id="6-acativa-aca"}
 - **Code**: `ACA`
 - **License**: Apache-2.0
-- **Repository**: [github.com/Unka-Malloc/Acativa](https://github.com/Unka-Malloc/Acativa)
+- **Repository**: [github.com/Sublica/Acativa](https://github.com/Sublica/Acativa)
 - **User Problem Solved**:
   Multi-agent collaborative loops implemented in Python (LangGraph, CrewAI) store runtime state in volatile memory. If a worker crashes or the host reboots, the entire workflow is lost. Furthermore, mutable graphs make it impossible to audit why an agent chose a specific path.
 - **Key Capabilities**:
@@ -184,7 +186,7 @@ The Rust library and Go client use the same operation vocabulary. Run `nomosica 
 ### Telostate
 {: id="telostate"}
 
-[Telostate on GitHub](https://github.com/Unka-Malloc/Telostate) · Apache-2.0
+[Telostate on GitHub](https://github.com/Sublica/Telostate) · Apache-2.0
 
 Telostate keeps a fixed baseline for each epoch, a working state and a goal with explicit closure conditions. It tracks evidence, persists dialogue entries and records task checkpoints. A host can export a baseline and goal to evaluate rules or present evidence to a process gate.
 
@@ -195,11 +197,11 @@ Run `telostate serve --root <directory>` for a dialogue store, or select one dat
 ## 3. Access
 {: id="2-runtime-layer-strategy-down"}
 
-### Virtual-Agent (`va`)
+### Virtual Agent (`va`)
 {: id="1-virtual-agent-va"}
 - **Code**: `VA`
 - **License**: Apache-2.0
-- **Repository**: [github.com/Unka-Malloc/Virtual-Agent](https://github.com/Unka-Malloc/Virtual-Agent)
+- **Repository**: [github.com/Sublica/Virtual-Agent](https://github.com/Sublica/Virtual-Agent)
 - **User Problem Solved**:
   Developers frequently need to run multiple specialized agent roles (e.g. security reviewer, frontend designer, unit test writer) on a single workstation without manually editing config files, overwriting prompts, or risking out-of-band tampering.
 - **Key Capabilities**:
@@ -235,11 +237,11 @@ Run `telostate serve --root <directory>` for a dialogue store, or select one dat
 ## 4. Agent services
 {: id="3-shared-infrastructure-foundation"}
 
-### Fairliny-Registrar (`flr`)
+### Fairliny Registrar (`flr`)
 {: id="9-fairliny-registrar-flr"}
 - **Code**: `FLR`
 - **License**: Apache-2.0
-- **Repository**: [github.com/Unka-Malloc/Fairliny-Registrar](https://github.com/Unka-Malloc/Fairliny-Registrar)
+- **Repository**: [github.com/Sublica/Fairliny-Registrar](https://github.com/Sublica/Fairliny-Registrar)
 - **User Problem Solved**:
   Running multiple Model Context Protocol (MCP) servers across different tools leads to process sprawl, tool name collisions, and security risks when exposing tools over unauthenticated local ports.
 - **Key Capabilities**:
@@ -253,11 +255,11 @@ Run `telostate serve --root <directory>` for a dialogue store, or select one dat
 
 ---
 
-### Hook-Engine (`ahe`)
+### Agent Hook Engine (`ahe`)
 {: id="4-hook-engine-ahe"}
 - **Code**: `AHE`
 - **License**: Apache-2.0
-- **Repository**: [github.com/Unka-Malloc/Agent-Hook-Engine](https://github.com/Unka-Malloc/Agent-Hook-Engine)
+- **Repository**: [github.com/Sublica/Agent-Hook-Engine](https://github.com/Sublica/Agent-Hook-Engine)
 - **User Problem Solved**:
   Developers want to inject custom validation logic (e.g. block file writes to `/etc`, log tool calls, enforce token budgets) into agent lifecycles, but each harness has its own plugin API or hook convention.
 - **Key Capabilities**:
@@ -271,11 +273,11 @@ Run `telostate serve --root <directory>` for a dialogue store, or select one dat
 
 ---
 
-### Agents-With-Profiles (`awp`)
+### Agents With Profiles (`awp`)
 {: id="2-agents-with-profiles-awp"}
 - **Code**: `AwP`
 - **License**: Apache-2.0
-- **Repository**: [github.com/Unka-Malloc/Agents-with-Profiles](https://github.com/Unka-Malloc/Agents-with-Profiles)
+- **Repository**: [github.com/Sublica/Agents-with-Profiles](https://github.com/Sublica/Agents-with-Profiles)
 - **User Problem Solved**:
   Base agent harnesses (Claude Code, Cursor) are general-purpose. Turning them into specialized domain agents requires complex prompt engineering, tool mounting, and permission rules that are difficult to reproduce across different developer machines.
 - **Key Capabilities**:
@@ -288,11 +290,11 @@ Run `telostate serve --root <directory>` for a dialogue store, or select one dat
 
 ---
 
-### Agent-Context-Operators (`acop`)
+### Agent Context Operators (`acop`)
 {: id="13-agent-context-operators-acop"}
 - **Code**: `ACOP`
 - **License**: Apache-2.0
-- **Repository**: [github.com/Unka-Malloc/Agent-Context-Operators](https://github.com/Unka-Malloc/Agent-Context-Operators)
+- **Repository**: [github.com/Sublica/Agent-Context-Operators](https://github.com/Sublica/Agent-Context-Operators)
 - **User Problem Solved**:
   Developers working with different AI agents generate gigabytes of conversation transcripts stored in incompatible, opaque formats (Claude Code JSONL, Cursor SQLite, OpenAI JSON, Codex transcripts). Finding lost context or redacting secrets requires ad-hoc manual scripts.
 - **Key Capabilities**:
@@ -311,11 +313,11 @@ Run `telostate serve --root <directory>` for a dialogue store, or select one dat
 ## 5. System layer
 {: id="4-core-adapters"}
 
-### Credential-Lease (`cl`)
+### Credential Lease (`cl`)
 {: id="11-credential-lease-cl"}
 - **Code**: `CL`
 - **License**: Apache-2.0
-- **Repository**: [github.com/Unka-Malloc/Credential-Lease](https://github.com/Unka-Malloc/Credential-Lease)
+- **Repository**: [github.com/Sublica/Credential-Lease](https://github.com/Sublica/Credential-Lease)
 - **User Problem Solved**:
   Autonomous coding agents given bash access can inspect their own environment variables, leaking production API keys into prompt logs or exfiltrating them via compromised dependencies.
 - **Key Capabilities**:
@@ -329,11 +331,11 @@ Run `telostate serve --root <directory>` for a dialogue store, or select one dat
 
 ---
 
-### Adapters-For-Model-Providers (`a4mp`)
+### Adapters For Model Providers (`a4mp`)
 {: id="10-adapters-for-model-providers-a4mp"}
 - **Code**: `A4MP`
 - **License**: Apache-2.0
-- **Repository**: [github.com/Unka-Malloc/Adapters-For-Model-Providers](https://github.com/Unka-Malloc/Adapters-For-Model-Providers)
+- **Repository**: [github.com/Sublica/Adapters-for-Model-Providers](https://github.com/Sublica/Adapters-for-Model-Providers)
 - **User Problem Solved**:
   Direct integration with LLMs forces developers to maintain complex serialization logic for multiple incompatible API dialects (OpenAI ChatCompletions, Anthropic Messages, Google Gemini REST, AWS Bedrock Converse).
 - **Key Capabilities**:
@@ -345,11 +347,11 @@ Run `telostate serve --root <directory>` for a dialogue store, or select one dat
 
 ---
 
-### Adapter-For-All-Agents (`a4aa`)
+### Adapters For All Agents (`a4aa`)
 {: id="3-adapter-for-all-agents-a4aa"}
 - **Code**: `A4AA`
 - **License**: Apache-2.0
-- **Repository**: [github.com/Unka-Malloc/Adapters-for-All-Agents](https://github.com/Unka-Malloc/Adapters-for-All-Agents)
+- **Repository**: [github.com/Sublica/Adapters-for-All-Agents](https://github.com/Sublica/Adapters-for-All-Agents)
 - **User Problem Solved**:
   Agents have radically different I/O mechanics: ACP (Agent Client Protocol 3.x), JSON-RPC, line-delimited JSON, or interactive PTY terminal interfaces. Orchestrating them requires custom subprocess code that frequently leaks processes or mishandles SIGINT/SIGKILL.
 - **Key Capabilities**:
@@ -364,11 +366,11 @@ Run `telostate serve --root <directory>` for a dialogue store, or select one dat
 
 ---
 
-### Adapters-for-Messenger-Channels (`a4mc`)
+### Adapters For Messenger Channels (`a4mc`)
 {: id="5-adapters-for-messenger-channels-a4mc"}
 - **Code**: `A4MC`
 - **License**: Apache-2.0
-- **Repository**: [github.com/Unka-Malloc/Adapters-for-Messenger-Channels](https://github.com/Unka-Malloc/Adapters-for-Messenger-Channels)
+- **Repository**: [github.com/Sublica/Adapters-for-Messenger-Channels](https://github.com/Sublica/Adapters-for-Messenger-Channels)
 - **User Problem Solved**:
   Developers want to control and observe autonomous coding agents from mobile devices (Telegram, Slack, Discord) without exposing local workstations to public internet webhooks or opening firewall ports.
 - **Key Capabilities**:

@@ -29,8 +29,8 @@ When attempting to supervise these agents or integrate them into a central devel
 - Environment variables containing host developer secrets are blindly inherited by unvetted agent subprocesses.
 
 ### Architecture & Component Role
-- **`Adapter-For-All-Agents` (`a4aa`)**: Acts as a process supervisor and universal adapter. It implements 17 agent-specific dialects under `crates/`, normalizing their execution into the standardized `a4aa.v1` JSON-RPC 2.0 protocol over stdio.
-- **`Virtual-Agent` (`va`)**: Acts as the user-facing registry and session facade, ensuring that the executed agent conforms to a validated, sealed profile.
+- **Adapters For All Agents (`a4aa`)**: Acts as a process supervisor and universal adapter. It implements 17 agent-specific dialects under `crates/`, normalizing their execution into the standardized `a4aa.v1` JSON-RPC 2.0 protocol over stdio.
+- **Virtual Agent (`va`)**: Acts as the user-facing registry and session facade, ensuring that the executed agent conforms to a validated, sealed profile.
 
 ```
 ┌────────────────────────────────────────────────────────┐
@@ -132,20 +132,20 @@ Autonomous agents given bash or MCP tool execution capabilities can read `.env` 
 Furthermore, autonomous loops without centralized accounting can burn thousands of dollars in tokens overnight when stuck in recursive reflection loops or hitting undocumented provider price spikes.
 
 ### Architecture & Component Role
-- **`Credential-Lease` (`cl`)**: Generates process-bound, time-delimited `CredentialHandoff` documents carried over a process-local channel (an inherited file descriptor is the designed-for carrier); the custody backend (`credential-lease-keychain`) holds secrets in the OS Keychain. Rotating a local epoch file revokes every outstanding lease without restarting the agent host.
-- **`Fairliny-Gateway` (`fl`)**: A forwarding-only model sidecar. Instead of passing raw provider API keys to agents, the agent host spawns `fairliny serve` and speaks one JSON request per line over stdio — Fairliny never opens a listener of its own.
+- **Credential Lease (`cl`)**: Generates process-bound, time-delimited `CredentialHandoff` documents carried over a process-local channel (an inherited file descriptor is the designed-for carrier); the custody backend (`credential-lease-keychain`) holds secrets in the OS Keychain. Rotating a local epoch file revokes every outstanding lease without restarting the agent host.
+- **Fairliny Gateway (`fl`)**: A forwarding-only model sidecar. Instead of passing raw provider API keys to agents, the agent host spawns `fairliny serve` and speaks one JSON request per line over stdio — Fairliny never opens a listener of its own.
 - **`Metera` (`mt`)**: Composed inside the gateway: admission counters run beside each forward and settled observations land in the `agent-usage` journal, with Prometheus/OpenMetrics text rendered for a host-mounted `/metrics` route.
 
 ```
 ┌──────────────┐     1. Request Lease      ┌──────────────────────┐
-│  Agent Host  │ ────────────────────────► │   Credential-Lease   │
+│  Agent Host  │ ────────────────────────► │   Credential Lease   │
 │              │ ◄──────────────────────── │  (macOS Keychain)    │
 └──────┬───────┘   2. Inherited FD Handoff └──────────────────────┘
        │
        │ NDJSON over stdio (fairliny serve)
        ▼
 ┌─────────────────────────────────────────────────────────────────┐
-│                 Fairliny-Gateway (stdio sidecar)                │
+│                 Fairliny Gateway (stdio sidecar)                │
 │  - Rebuilds the process-bound lease via --handoff-fd            │
 │  - Translates OpenAI / Anthropic / Gemini wire formats via A4MP │
 │  - Pipes token events to the Metera usage journal               │
@@ -186,7 +186,7 @@ Furthermore, autonomous loops without centralized accounting can burn thousands 
      ]
    }
    ```
-2. Build Fairliny-Gateway with `cargo build --release --locked` from a checkout that supports `--handoff-fd` and `--epoch-file`. The lockfile pins the metering dependency `wasmi 2.0.0`, which a fresh resolution cannot select. The host below passes the routing file with `--config` and the journal directory with `--state-root`. Metering is enabled by default. Pass `--no-meter` only if you want to skip the journal.
+2. Build Fairliny Gateway with `cargo build --release --locked` from a checkout that supports `--handoff-fd` and `--epoch-file`. The lockfile pins the metering dependency `wasmi 2.0.0`, which a fresh resolution cannot select. The host below passes the routing file with `--config` and the journal directory with `--state-root`. Metering is enabled by default. Pass `--no-meter` only if you want to skip the journal.
 
 ### Step-by-Step Commands & Verification
 
@@ -473,7 +473,7 @@ Furthermore, autonomous loops without centralized accounting can burn thousands 
 ### Troubleshooting
 - **Error replies `credential_lease_expired` / `credential_lease_revoked`**:
   *Cause*: The lease's absolute deadline passed, or the custody owner's active epoch no longer matches the epoch the lease was minted under (a rotated or empty epoch file reads as no active epoch).
-  *Solution*: Issue a fresh lease from the parent supervisor via `Credential-Lease`. Check that `--epoch-file` points to the file the custody owner actually rotates.
+  *Solution*: Issue a fresh lease from the parent supervisor via Credential Lease. Check that `--epoch-file` points to the file the custody owner actually rotates.
 - **Startup refuses a route with `credential_scope_unauthorized`**:
   *Cause*: An `api-key`/`bearer` route is missing `credentialScope`, or the scope is not authorized by the `credentialScopes` table.
   *Solution*: Declare `credentialScope` on the route and authorize it in `credentialScopes` with the `credentialId`s the handoff will carry.
@@ -490,7 +490,7 @@ When orchestrating multi-agent collaboration (e.g. Architect $\rightarrow$ Imple
 
 ### Architecture & Component Role
 - **`Acativa` (`aca`)**: Compiles collaboration strategies into immutable plans and executes them as deterministic state machines backed by SQLite with Write-Ahead Logging (WAL).
-- **`AgentOps-Runtime` (`aor`)**: Enforces registered process gates (e.g. `verify`, `handoff`). The `handoff` gate requires a durable `HandoffIndex` — `conclusions` the agent stands behind, claims `verified` by an executed command, `files` touched with their state, `decisions` taken, and `risks` the recipient must inherit — with references replacing paraphrased summaries at compaction and dispatch.
+- **AgentOps Runtime (`aor`)**: Enforces registered process gates (e.g. `verify`, `handoff`). The `handoff` gate requires a durable `HandoffIndex` — `conclusions` the agent stands behind, claims `verified` by an executed command, `files` touched with their state, `decisions` taken, and `risks` the recipient must inherit — with references replacing paraphrased summaries at compaction and dispatch.
 
 ```
 ┌────────────────────────────────────────────────────────┐
@@ -508,7 +508,7 @@ When orchestrating multi-agent collaboration (e.g. Architect $\rightarrow$ Imple
        Evaluate │                        │ Verdict: Allow (0)
          Event  ▼                        │          Warn (10)
 ┌────────────────────────────────────────┴───────────────┐
-│                   AgentOps-Runtime (AOR)               │
+│                   AgentOps Runtime (AOR)               │
 │  - Handoff Gate: Mandates durable HandoffIndex         │
 │  - Verify Gate: Mandates test suite exit code 0        │
 │  - Tamper Chain: Cryptographic hash on observation DB  │
@@ -640,7 +640,7 @@ However:
 - Exposing local MCP servers over HTTP without authentication risks unauthorized local network execution.
 
 ### Architecture & Component Role
-- **`Fairliny-Registrar` (`flr`)**: Acts as a declarative MCP service registry and union catalog dispatcher.
+- **Fairliny Registrar (`flr`)**: Acts as a declarative MCP service registry and union catalog dispatcher.
 - Aggregates multiple underlying tools and scripts into a single MCP endpoint, served over an authenticated numeric-loopback HTTP boundary (random port) that admitted callers reach through the `flr connector` stdio bridge.
 - Validates tool names at startup, failing closed immediately upon detecting collisions.
 
@@ -653,7 +653,7 @@ However:
                           │ MCP JSON-RPC (HTTP or stdio)
                           ▼
         ┌───────────────────────────────────┐
-        │       Fairliny-Registrar (flr)    │
+        │       Fairliny Registrar (flr)    │
         │  - Collision detection at boot    │
         │  - Per-caller ephemeral bearer    │
         │    tokens via private discovery   │
@@ -778,8 +778,8 @@ Developers switch roles constantly: one moment coding a security-critical Rust c
 - Sharing an agent conversation transcript with an external auditor requires tedious manual redaction of sensitive credentials and proprietary source code.
 
 ### Architecture & Component Role
-- **`Virtual-Agent` (`va`)**: Provides tamper-evident persona management (`~/.virtual-agent/registry.json` + `registry.seal.json`/`registry.sealed.json`), enabling rapid persona switching and automatic rollback if files are edited out-of-band.
-- **`Agent-Context-Operators` (`ACOP`)**: Provides offline forensics across the per-agent codec crates under `crates/` via `acop search`, `acop edit --scrub`, and `acop transform`.
+- **Virtual Agent (`va`)**: Provides tamper-evident persona management (`~/.virtual-agent/registry.json` + `registry.seal.json`/`registry.sealed.json`), enabling rapid persona switching and automatic rollback if files are edited out-of-band.
+- **Agent Context Operators (`acop`)**: Provides offline forensics across the per-agent codec crates under `crates/` via `acop search`, `acop edit --scrub`, and `acop transform`.
 
 ```
 ┌──────────────────────────────────────────────────────────────────┐
@@ -868,7 +868,7 @@ Autonomous agents running lengthy test suites or overnight refactorings need hum
 - Unbounded chat loops can bombard a mobile chat channel with hundreds of raw streaming tokens per second, hitting platform rate limits.
 
 ### Architecture & Component Role
-- **`A4MC` (`Adapters-for-Messenger-Channels`)**: The normalized channel contract (`a4mc`) plus one platform dialect crate per channel — `a4mc-telegram`, `a4mc-discord`, `a4mc-slack`, `a4mc-webhook`.
+- **Adapters For Messenger Channels (`a4mc`)**: The normalized channel contract (`a4mc`) plus one platform dialect crate per channel — `a4mc-telegram`, `a4mc-discord`, `a4mc-slack`, `a4mc-webhook`.
 - The `a4mc-telegram` dialect uses **Long Polling** with the Telegram Bot API:
   - Requires **zero open inbound ports** or public IP addresses (firewall-friendly).
   - Implements bounded fair polling, update-id deduplication, and turn admission control.
@@ -895,7 +895,7 @@ Autonomous agents running lengthy test suites or overnight refactorings need hum
 
 ### Step-by-Step Commands & Workflow
 
-1. **Configure Agent Binding in Virtual-Agent Custody**:
+1. **Configure Agent Binding in Virtual Agent Custody**:
    Use `va set <agent|profile|binding> <id> --file <fragment.json>` to bind an execution profile to the mobile chat-ops lane (the `profile` value names a registered profile id; `fallbacks` may add ordered alternates):
    ```sh
    # Create a verified binding fragment linking to an authorized profile
@@ -906,12 +906,12 @@ Autonomous agents running lengthy test suites or overnight refactorings need hum
    }
    EOF
 
-   # Register the binding in Virtual-Agent custody
+   # Register the binding in Virtual Agent custody
    va --data-root "$HOME/.virtual-agent" set binding mobile-ops --file /tmp/mobile-ops-binding.json
    ```
 
 2. **Embed and Run the Telegram Bridge**:
-   `a4mc-telegram` is an embeddable library crate rather than a standalone CLI binary. A runnable host wires the `mobile-ops` binding into the lane, installs the `CustodyPort` (bot-token resolution without plaintext config files) and `LanePort` (supervised agent execution turns), then runs the polling loop on its own thread — the loop consumes the `BindingStore` handle it is handed for its whole lifetime, so the approval surface keeps a second handle open on the same state directory. The lane's turns relay to `va serve`, the `a4aa.v1` facade that resolves the binding's profile chain through Virtual-Agent custody and supervises the agent child — `va` must resolve on `PATH` for the relay's spawn:
+   `a4mc-telegram` is an embeddable library crate rather than a standalone CLI binary. A runnable host wires the `mobile-ops` binding into the lane, installs the `CustodyPort` (bot-token resolution without plaintext config files) and `LanePort` (supervised agent execution turns), then runs the polling loop on its own thread — the loop consumes the `BindingStore` handle it is handed for its whole lifetime, so the approval surface keeps a second handle open on the same state directory. The lane's turns relay to `va serve`, the `a4aa.v1` facade that resolves the binding's profile chain through Virtual Agent custody and supervises the agent child — `va` must resolve on `PATH` for the relay's spawn:
    ```rust
    // In your chat-ops host binary — manifest dependencies:
    //   a4mc = "0.1"   a4mc-telegram = "0.1"   serde_json = "1"   anyhow = "1"

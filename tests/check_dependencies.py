@@ -14,7 +14,10 @@ from pathlib import Path
 SITE = Path(__file__).resolve().parents[1]
 # A standalone schema crate can live in a service's repository without
 # importing the service. Verify its consumers separately from project edges.
-SHARED_CONTRACTS = {"acop-usage-core": {"a4aa", "acop", "mt"}}
+SHARED_CONTRACTS = {
+    "acop-usage-core": {"a4aa", "acop", "mt"},
+    "aor-defense-core": {"ahe", "aor", "orditela"},
+}
 REPOS = {
     "a4aa": "Adapter-For-All-Agents",
     "a4mc": "A4MC",
@@ -42,7 +45,19 @@ def manifests(workspace, kernel):
             sys.exit(f"Missing checkout: {folder}")
         inherited = tomllib.loads((root / "Cargo.toml").read_text()).get("workspace", {}).get("dependencies", {})
         files = subprocess.check_output(
-            ["git", "-C", root, "ls-files", "-z", "Cargo.toml", "*/Cargo.toml"], text=True
+            [
+                "git",
+                "-C",
+                root,
+                "ls-files",
+                "-z",
+                "--cached",
+                "--others",
+                "--exclude-standard",
+                "Cargo.toml",
+                "*/Cargo.toml",
+            ],
+            text=True,
         )
         for file in files.rstrip("\0").split("\0"):
             yield project, tomllib.loads((root / file).read_text()), inherited
