@@ -152,11 +152,11 @@ h1, h2, h3, h4, strong { font-weight: 600 }
 }
 .part-link span { color: var(--ink); font-size: 1.18em; font-weight: 600; letter-spacing: -.028em }
 .part-link:is(:hover,:focus-visible) span { text-decoration: underline; text-underline-offset: 3px }
-.part-link.fl { left: 50%; top: 60%; width: 30% }
+.part-link.fl { left: 50%; top: 60%; width: 32% }
 .part-link.mt { left: 86.3%; bottom: 77.5% }
 .part-link.client { left: 13.7%; bottom: 59.6% }
 .part-link.cl { left: 27.85%; top: 95% }
-.part-link.a4mp { left: 72.15%; top: 95% }
+.part-link.a4mp { left: 72.15%; top: 95%; width: 34% }
 /* Extend each text link over the component it names. */
 .part-link::before {
   content: '';
@@ -213,7 +213,7 @@ h1, h2, h3, h4, strong { font-weight: 600 }
   font-size: 15px;
   padding: 24px 0 28px;
   border-top: 1px solid #c8cdd3;
-  margin-top: clamp(46px, 4.4vw, 78px);
+  margin-top: clamp(64px, 5.4vw, 90px);
 }
 .case-note a { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; font-weight: 600 }
 .case-note a::before {
@@ -260,7 +260,7 @@ h2 { font-size: clamp(36px, 3.4vw, 52px); line-height: 1.1; font-weight: 800; le
   justify-content: space-between;
   isolation: isolate;
   counter-reset: lane -1;
-  min-height: 684px;
+  min-height: 756px;
   --margin: clamp(90px, 8vw, 120px);
   --edge: 10px;
   --column: calc((100% - var(--margin) - var(--edge)) / 5);
@@ -327,32 +327,35 @@ h2 { font-size: clamp(36px, 3.4vw, 52px); line-height: 1.1; font-weight: 800; le
 }
 .is-current .lane-label::before { color: var(--accent) }
 .map-node {
-  width: 78%;
+  width: 82%;
   min-width: 0;
-  height: 85px;
+  height: 98px;
   display: flex;
   align-items: center;
   flex-direction: column;
-  justify-content: center;
+  justify-content: flex-start;
+  padding-top: 2px;
   position: relative;
   color: var(--ink);
 }
-.map-node .device { max-width: 100%; width: 76px; height: 62px; transition: transform .17s ease-out }
+.map-node .device { max-width: 100%; width: 72px; height: 58px; transition: transform .17s ease-out }
 .map-node .node-label {
   display: flex;
-  align-items: baseline;
-  gap: 6px;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
   background: var(--paper);
-  padding: 1px 6px;
+  padding: 1px 3px;
   border: 1px solid transparent;
-  line-height: 1.35;
-  white-space: nowrap;
+  line-height: 1.15;
+  white-space: normal;
+  text-align: center;
+  max-width: 100%;
   position: relative;
 }
-.map-node strong { font-size: 14px; font-weight: 800; letter-spacing: -.035em }
+.map-node strong { font-size: 12.5px; font-weight: 800; letter-spacing: -.03em; text-wrap: balance }
 .flow-copy { font-size: 12px; color: #555a60 }
-.map-node .node-label { padding-inline: 3px }
-.map-lane.engines .flow-copy { display: none }
+.map-lane:not(.kernel) .flow-copy { display: none }
 .map-node:hover .device { transform: translateY(-2px) }
 .map-node:is(:hover,.related) .node-label { border-bottom-color: var(--signal) }
 .map-node.is-selected .node-label { background: var(--ink); color: white; box-shadow: 2px 2px 0 var(--signal) }
@@ -373,12 +376,14 @@ h2 { font-size: clamp(36px, 3.4vw, 52px); line-height: 1.1; font-weight: 800; le
 .kernel .map-node {
   grid-column: 1 / -1;
   flex-direction: row;
+  justify-content: center;
+  padding-top: 0;
   width: max-content;
   height: 58px;
   gap: 8px;
 }
 .kernel .map-node .device { width: 68px; height: 57px }
-.kernel .map-node .node-label { flex-direction: column; gap: 0; padding: 2px 8px; align-items: start }
+.kernel .map-node .node-label { flex-direction: column; gap: 0; padding: 2px 8px; align-items: start; white-space: nowrap; text-align: left }
 .kernel .map-node strong { font-size: 19px; letter-spacing: -.04em; line-height: 1.2 }
 .kernel .map-node .flow-copy { display: block; font-size: 12px }
 .kernel .map-node.is-selected::before { left: -4%; height: 90%; width: 44% }
@@ -503,13 +508,14 @@ footer .brand img { width: 28px; height: 28px }
 @media (min-width: 1001px) and (max-height: 880px) {
   #architecture { padding-top: 32px }
   #architecture .section-heading { margin-bottom: 18px }
-  .network { min-height: 610px; padding-block: 10px }
+  .network { min-height: 678px; padding-block: 10px }
   .kernel .map-node { height: 48px }
   .kernel .map-node .device { height: 50px }
   .observer-strip { padding-top: 95px }
   #architecture-selection { padding-block: 15px }
-  .map-node { height: 72px }
-  .map-node .device { height: 54px; width: 66px }
+  .map-node { height: 84px }
+  .map-node .device { height: 48px; width: 60px }
+  .map-node strong { font-size: 11.5px }
   .identity .device { width: 66px; height: 55px }
   #relations button { padding-block: 6px }
 }
@@ -532,7 +538,9 @@ footer .brand img { width: 28px; height: 28px }
   #relations button { padding: 8px 0 }
   .network { --margin: 82px }
   [data-filter] { padding-inline: 9px }
-  .flow-copy { display: none }
+  .map-node { height: 94px }
+  .map-node .device { width: 66px; height: 52px }
+  .map-node strong { font-size: 11px }
   .map-node .node-label { padding-inline: 2px; gap: 4px }
   .project-code { gap: 8px; font-size: 12px }
   .project summary strong { font-size: 16px }
@@ -554,7 +562,7 @@ footer .brand img { width: 28px; height: 28px }
   .part-link.cl { width: 31% }
   .case-note { font-size: 14px; gap: 22px }
   .explorer { grid-template-columns: minmax(0,1fr) }
-  .network { min-height: 648px; padding-block: 12px }
+  .network { min-height: 716px; padding-block: 12px }
   #architecture-selection { border: 0; border-top: 1px solid #a6abb0; padding: 22px 0 }
   #relations { display: grid; grid-template-columns: 1fr 1fr; gap: 0 25px }
   .section-heading { flex-wrap: wrap }
@@ -588,16 +596,16 @@ footer .brand img { width: 28px; height: 28px }
   .actions { gap: 24px }
   .actions a { min-height: 44px }
   .request { margin: 50px auto 0; width: min(100%, 500px) }
-  .case-note { display: block; padding: 20px 0 25px; margin-top: 54px }
+  .case-note { display: block; padding: 20px 0 25px; margin-top: 68px }
   .case-note p { margin-top: 6px }
   .part-link { font-size: clamp(11px, 3.1vw, 13px); width: 32% }
-  .part-link.fl { width: 30% }
+  .part-link.fl { width: 32% }
   .part-link.cl { width: 35% }
   .part-link.client { left: 15%; width: 29% }
   .part-link.mt { left: 85% }
   .part-link::before { width: 78% }
   .part-link.fl::before { width: 100% }
-  .part-link.a4mp { width: 33% }
+  .part-link.a4mp { width: 36% }
   .section { padding-block: 40px }
   .section-heading { gap: 14px; margin-bottom: 20px }
   h2 { font-size: 34px }
@@ -621,14 +629,13 @@ footer .brand img { width: 28px; height: 28px }
   footer nav { font-size: 13px; flex-wrap: wrap; justify-content: center; gap: 15px }
 }
 @media (max-width: 680px) {
-  .network { --margin: 65px; min-height: 604px }
+  .network { --margin: 65px; min-height: 672px }
   .lane-label { font-size: 10px; max-width: 67px; letter-spacing: .01em }
   .lane-label::before { font-size: 15px }
-  .map-node { height: 76px; width: 70% }
-  .map-node .device { height: 50px; width: 60px }
-  .map-node strong { font-size: 13px }
-  .flow-copy { display: none }
-  .map-lane.system .map-node { width: 77% }
+  .map-node { height: 88px; width: 78% }
+  .map-node .device { height: 46px; width: 56px }
+  .map-node strong { font-size: 10px }
+  .map-lane.system .map-node { width: 80% }
   #relations { display: block }
   #relations button { padding: 11px 0 }
 }
@@ -640,7 +647,7 @@ footer .brand img { width: 28px; height: 28px }
 @media (max-width: 540px) {
   #architecture { padding-top: 25px }
   #architecture-name { scroll-margin-bottom: 12px }
-  .network { --margin: 20px; --edge: 0px; min-height: 535px; padding-block: 10px }
+  .network { --margin: 20px; --edge: 0px; min-height: 610px; padding-block: 10px }
   .map-lane.kernel { padding-bottom: 15px }
   .kernel .map-node { height: 44px; gap: 0 }
   .kernel .map-node .device { height: 42px; width: 49px }
@@ -648,9 +655,8 @@ footer .brand img { width: 28px; height: 28px }
   .kernel .map-node .flow-copy { font-size: 10px }
   .host-bracket { height: 10px; bottom: -4px }
   .host-bracket::after { height: 16px }
-  .map-node { height: 64px; width: 72% }
-  .map-node .device { height: 42px; width: 50px }
-  .map-node strong { font-size: 12px }
+  .map-node { height: 78px; width: 80% }
+  .map-node .device { height: 38px; width: 46px }
   .map-lane.system .map-node { width: 80% }
   .map-node .node-label { padding-inline: 0 }
   .legend { gap: 12px }
@@ -667,8 +673,8 @@ footer .brand img { width: 28px; height: 28px }
   .lane-label::before { display: none }
   .observer-strip { padding-block: 88px 23px }
   .observer-strip span { font-size: 9px }
-  .map-lane.engines .map-node { width: 91% }
-  .map-node strong { font-size: clamp(9px,2.8vw,12px) }
+  .map-lane.engines .map-node { width: 84% }
+  .map-node strong { font-size: clamp(7.8px,2.35vw,10px); line-height: 1.12; letter-spacing: -.04em }
   .map-node.is-selected::before { max-width: 53px }
 
   [data-filter] { border-color: #bec4ca; min-height: 42px }
@@ -679,14 +685,15 @@ footer .brand img { width: 28px; height: 28px }
   .frame { width: 91% }
   .brand { font-size: 19px }
   .request { margin-top: 50px }
-  .part-link span { font-size: 1.12em }
+  .part-link span { font-size: 1.08em }
   .actions { gap: 14px; font-size: 13px }
-  .map-node strong { font-size: 9.5px }
+  .map-node strong { font-size: 7.5px; line-height: 1.1; letter-spacing: -.045em }
   .legend { gap: 9px; font-size: 12px }
-  .map-node .device { height: 38px; width: 45px }
-  .lane-label { font-size: 8.5px }
-  .map-node { height: 60px }
-  .network { --margin: 16px; min-height: 531px }
+  .map-node .device { height: 34px; width: 41px }
+  .lane-label { font-size: 8.5px; width: 12px }
+  .map-node { height: 74px; width: 78% }
+  .map-lane.system .map-node { width: 79% }
+  .network { --margin: 20px; min-height: 598px }
   .project summary { grid-template-columns: 60px 1fr auto }
   [data-filter] { font-size: 12px; padding-inline: 3px }
   .project-meta .text-link { font-size: 13px }

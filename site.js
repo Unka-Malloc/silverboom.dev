@@ -20,7 +20,7 @@
     const layer = row.closest('[data-project-group]').dataset.projectGroup;
     const terms = normalise([name, code, data.label, layers[layer], row.querySelector('.project-short').textContent,
       row.querySelector('.project-detail p').textContent, row.querySelector('.project-meta span').textContent].join(' '));
-    return {...data, row, code, name, layer, terms, caption: layer === "engines" ? name : code};
+    return {...data, row, code, name, layer, terms, caption: name};
   });
   const byId = new Map(projects.map(project => [project.id, project]));
   const lanes = [];

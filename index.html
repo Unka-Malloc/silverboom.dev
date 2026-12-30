@@ -183,7 +183,7 @@
         <a href="#projects">All projects <svg class="icon" aria-hidden="true"><use href="#icon-arrow"/></svg></a>
       </div>
     </div>
-    <figure class="request" aria-label="Model requests through Fairliny" aria-describedby="request-example">
+    <figure class="request" aria-label="Model requests through Fairliny Gateway" aria-describedby="request-example">
       <div class="routing">
         <svg viewBox="0 0 700 490" class="manual" aria-hidden="true" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" stroke-linecap="round" fill="var(--paper)">
           <defs>
@@ -455,16 +455,16 @@
           <g class="part cl" transform="translate(195 375) scale(.87)"><use href="#vault"/></g>
           <g class="part a4mp" transform="translate(505 375) scale(.87)"><use href="#providers"/></g>
         </svg>
-        <a class="part-link fl" href="#architecture" data-layer-link="fl"><span>Fairliny</span>Model gateway</a>
+        <a class="part-link fl" href="#architecture" data-layer-link="fl"><span>Fairliny Gateway</span>Model gateway</a>
         <a class="part-link mt" href="#architecture" data-layer-link="mt"><span>Metera</span>Usage metering</a>
         <a class="part-link client" href="docs/infrastructure-matrix.html#model-requests-and-mcp-tools"><span>Agent or app</span>Model request</a>
         <a class="part-link cl" href="#architecture" data-layer-link="cl"><span>Credential Lease</span>Scoped access</a>
-        <a class="part-link a4mp" href="#architecture" data-layer-link="a4mp"><span>A4MP</span>Provider adapters</a>
+        <a class="part-link a4mp" href="#architecture" data-layer-link="a4mp"><span>Adapters for Model Providers</span>Provider adapters</a>
       </div>
     </figure>
     <div class="case-note">
       <a href="#architecture" data-layer-link="fl">Model routing <svg class="icon" aria-hidden="true"><use href="#icon-diagonal"/></svg></a>
-      <p id="request-example">Set the gateway URL in your agent or app. Fairliny uses leased credentials to call the provider through A4MP. Metera tracks usage.</p>
+      <p id="request-example">Set the gateway URL in your agent or app. Fairliny Gateway uses leased credentials to call the provider through Adapters for Model Providers. Metera tracks usage.</p>
     </div>
   </div>
 </section>
@@ -513,7 +513,7 @@
     </aside>
   </div>
   <noscript>
-    <p>Orditela is an embeddable host kernel from Sublica. Silverboom covers model routing with Fairliny Gateway, workflow checks with AgentOps Runtime and observation with Metera. A virtual agent can call MCP tools through Fairliny Registrar.</p>
+    <p>Orditela is an embeddable host kernel from Sublica. Silverboom covers model routing with Fairliny Gateway, workflow checks with Agent Operations Runtime and observation with Metera. A virtual agent can call MCP tools through Fairliny Registrar.</p>
     <a class="text-link" href="./docs/index.html">Read the architecture guide →</a>
   </noscript>
 </section>
@@ -571,7 +571,7 @@
             <svg class="icon" aria-hidden="true"><use href="#icon-plus"/></svg>
           </summary>
           <div class="project-detail">
-            <p>Use the gateway URL as the model endpoint in an agent or another compatible application. Fairliny handles request forwarding and records usage.</p>
+            <p>Use the gateway URL as the model endpoint in an agent or another compatible application. Fairliny Gateway handles request forwarding and records usage.</p>
             <div class="project-meta">
               <span><svg class="icon" aria-hidden="true"><use href="#icon-license"/></svg>Apache-2.0</span>
               <a class="text-link repo" href="https://github.com/Sublica/Fairliny" target="_blank" rel="noopener noreferrer" aria-label="Open Fairliny Gateway on GitHub">GitHub<svg class="icon" aria-hidden="true"><use href="#icon-diagonal"/></svg></a>
@@ -583,16 +583,16 @@
         <details class="project" id="project-aor" data-project-row="aor" open>
           <summary>
             <span class="project-code"><svg class="device" aria-hidden="true" viewBox="-92 -55 186 158"><use href="#part-aor"/></svg><span>AOR</span></span>
-            <strong>AgentOps Runtime</strong>
+            <strong>Agent Operations Runtime</strong>
             <span class="project-short">Workflow, rule and goal checks</span>
             <svg class="icon" aria-hidden="true"><use href="#icon-plus"/></svg>
           </summary>
           <div class="project-detail">
-            <p>AOR aggregates workflow, rule and goal checks. The host passes in results from Acativa, Nomosica and Telostate.</p>
+            <p>Agent Operations Runtime aggregates workflow, rule and goal checks. The host passes in results from Acativa, Nomosica and Telostate.</p>
             <div class="project-meta">
               <span><svg class="icon" aria-hidden="true"><use href="#icon-license"/></svg>Apache-2.0</span>
-              <a class="text-link repo" href="https://github.com/Sublica/AgentOps-Runtime" target="_blank" rel="noopener noreferrer" aria-label="Open AgentOps Runtime on GitHub">GitHub<svg class="icon" aria-hidden="true"><use href="#icon-diagonal"/></svg></a>
-              <a class="text-link" href="docs/infrastructure-matrix.html#7-agentops-runtime-aor" aria-label="Open AgentOps Runtime documentation">Documentation<svg class="icon" aria-hidden="true"><use href="#icon-diagonal"/></svg></a>
+              <a class="text-link repo" href="https://github.com/Sublica/AgentOps-Runtime" target="_blank" rel="noopener noreferrer" aria-label="Open Agent Operations Runtime on GitHub">GitHub<svg class="icon" aria-hidden="true"><use href="#icon-diagonal"/></svg></a>
+              <a class="text-link" href="docs/infrastructure-matrix.html#7-agentops-runtime-aor" aria-label="Open Agent Operations Runtime documentation">Documentation<svg class="icon" aria-hidden="true"><use href="#icon-diagonal"/></svg></a>
               <a class="text-link" href="#architecture" data-layer-link="aor" data-enhanced-only hidden>On map<svg class="icon" aria-hidden="true"><use href="#icon-up"/></svg></a>
             </div>
           </div>
@@ -734,7 +734,7 @@
         <details class="project" id="project-awp" data-project-row="awp">
           <summary>
             <span class="project-code"><svg class="device" aria-hidden="true" viewBox="-92 -55 186 158"><use href="#part-awp"/></svg><span>AwP</span></span>
-            <strong>Agents With Profiles</strong>
+            <strong>Agents with Profiles</strong>
             <span class="project-short">Configurable agent profiles</span>
             <svg class="icon" aria-hidden="true"><use href="#icon-plus"/></svg>
           </summary>
@@ -742,8 +742,8 @@
             <p>Apply a profile to a base agent to choose its model, persona, environment and MCP tools.</p>
             <div class="project-meta">
               <span><svg class="icon" aria-hidden="true"><use href="#icon-license"/></svg>Apache-2.0</span>
-              <a class="text-link repo" href="https://github.com/Sublica/Agents-with-Profiles" target="_blank" rel="noopener noreferrer" aria-label="Open Agents With Profiles on GitHub">GitHub<svg class="icon" aria-hidden="true"><use href="#icon-diagonal"/></svg></a>
-              <a class="text-link" href="docs/infrastructure-matrix.html#2-agents-with-profiles-awp" aria-label="Open Agents With Profiles documentation">Documentation<svg class="icon" aria-hidden="true"><use href="#icon-diagonal"/></svg></a>
+              <a class="text-link repo" href="https://github.com/Sublica/Agents-with-Profiles" target="_blank" rel="noopener noreferrer" aria-label="Open Agents with Profiles on GitHub">GitHub<svg class="icon" aria-hidden="true"><use href="#icon-diagonal"/></svg></a>
+              <a class="text-link" href="docs/infrastructure-matrix.html#2-agents-with-profiles-awp" aria-label="Open Agents with Profiles documentation">Documentation<svg class="icon" aria-hidden="true"><use href="#icon-diagonal"/></svg></a>
               <a class="text-link" href="#architecture" data-layer-link="awp" data-enhanced-only hidden>On map<svg class="icon" aria-hidden="true"><use href="#icon-up"/></svg></a>
             </div>
           </div>
@@ -790,7 +790,7 @@
         <details class="project" id="project-a4mp" data-project-row="a4mp">
           <summary>
             <span class="project-code"><svg class="device" aria-hidden="true" viewBox="-92 -55 186 158"><use href="#part-a4mp"/></svg><span>A4MP</span></span>
-            <strong>Adapters For Model Providers</strong>
+            <strong>Adapters for Model Providers</strong>
             <span class="project-short">Model-provider access</span>
             <svg class="icon" aria-hidden="true"><use href="#icon-plus"/></svg>
           </summary>
@@ -798,8 +798,8 @@
             <p>Use one Rust client for multiple model providers and translate requests between API formats.</p>
             <div class="project-meta">
               <span><svg class="icon" aria-hidden="true"><use href="#icon-license"/></svg>Apache-2.0</span>
-              <a class="text-link repo" href="https://github.com/Sublica/Adapters-for-Model-Providers" target="_blank" rel="noopener noreferrer" aria-label="Open Adapters For Model Providers on GitHub">GitHub<svg class="icon" aria-hidden="true"><use href="#icon-diagonal"/></svg></a>
-              <a class="text-link" href="docs/infrastructure-matrix.html#10-adapters-for-model-providers-a4mp" aria-label="Open Adapters For Model Providers documentation">Documentation<svg class="icon" aria-hidden="true"><use href="#icon-diagonal"/></svg></a>
+              <a class="text-link repo" href="https://github.com/Sublica/Adapters-for-Model-Providers" target="_blank" rel="noopener noreferrer" aria-label="Open Adapters for Model Providers on GitHub">GitHub<svg class="icon" aria-hidden="true"><use href="#icon-diagonal"/></svg></a>
+              <a class="text-link" href="docs/infrastructure-matrix.html#10-adapters-for-model-providers-a4mp" aria-label="Open Adapters for Model Providers documentation">Documentation<svg class="icon" aria-hidden="true"><use href="#icon-diagonal"/></svg></a>
               <a class="text-link" href="#architecture" data-layer-link="a4mp" data-enhanced-only hidden>On map<svg class="icon" aria-hidden="true"><use href="#icon-up"/></svg></a>
             </div>
           </div>
@@ -807,7 +807,7 @@
         <details class="project" id="project-a4aa" data-project-row="a4aa">
           <summary>
             <span class="project-code"><svg class="device" aria-hidden="true" viewBox="-92 -55 186 158"><use href="#part-a4aa"/></svg><span>A4AA</span></span>
-            <strong>Adapters For All Agents</strong>
+            <strong>Adapters for All Agents</strong>
             <span class="project-short">Agent adaptation</span>
             <svg class="icon" aria-hidden="true"><use href="#icon-plus"/></svg>
           </summary>
@@ -815,8 +815,8 @@
             <p>Start and supervise agents through a single interface for ACP, RPC, CLI and server connections.</p>
             <div class="project-meta">
               <span><svg class="icon" aria-hidden="true"><use href="#icon-license"/></svg>Apache-2.0</span>
-              <a class="text-link repo" href="https://github.com/Sublica/Adapters-for-All-Agents" target="_blank" rel="noopener noreferrer" aria-label="Open Adapters For All Agents on GitHub">GitHub<svg class="icon" aria-hidden="true"><use href="#icon-diagonal"/></svg></a>
-              <a class="text-link" href="docs/infrastructure-matrix.html#3-adapter-for-all-agents-a4aa" aria-label="Open Adapters For All Agents documentation">Documentation<svg class="icon" aria-hidden="true"><use href="#icon-diagonal"/></svg></a>
+              <a class="text-link repo" href="https://github.com/Sublica/Adapters-for-All-Agents" target="_blank" rel="noopener noreferrer" aria-label="Open Adapters for All Agents on GitHub">GitHub<svg class="icon" aria-hidden="true"><use href="#icon-diagonal"/></svg></a>
+              <a class="text-link" href="docs/infrastructure-matrix.html#3-adapter-for-all-agents-a4aa" aria-label="Open Adapters for All Agents documentation">Documentation<svg class="icon" aria-hidden="true"><use href="#icon-diagonal"/></svg></a>
               <a class="text-link" href="#architecture" data-layer-link="a4aa" data-enhanced-only hidden>On map<svg class="icon" aria-hidden="true"><use href="#icon-up"/></svg></a>
             </div>
           </div>
@@ -824,7 +824,7 @@
         <details class="project" id="project-a4mc" data-project-row="a4mc">
           <summary>
             <span class="project-code"><svg class="device" aria-hidden="true" viewBox="-92 -55 186 158"><use href="#part-a4mc"/></svg><span>A4MC</span></span>
-            <strong>Adapters For Messenger Channels</strong>
+            <strong>Adapters for Messenger Channels</strong>
             <span class="project-short">Messenger-channel adapters</span>
             <svg class="icon" aria-hidden="true"><use href="#icon-plus"/></svg>
           </summary>
@@ -832,8 +832,8 @@
             <p>Bring Telegram, Slack, Discord and signed webhooks into one interface for sending and receiving messages.</p>
             <div class="project-meta">
               <span><svg class="icon" aria-hidden="true"><use href="#icon-license"/></svg>Apache-2.0</span>
-              <a class="text-link repo" href="https://github.com/Sublica/Adapters-for-Messenger-Channels" target="_blank" rel="noopener noreferrer" aria-label="Open Adapters For Messenger Channels on GitHub">GitHub<svg class="icon" aria-hidden="true"><use href="#icon-diagonal"/></svg></a>
-              <a class="text-link" href="docs/infrastructure-matrix.html#5-adapters-for-messenger-channels-a4mc" aria-label="Open Adapters For Messenger Channels documentation">Documentation<svg class="icon" aria-hidden="true"><use href="#icon-diagonal"/></svg></a>
+              <a class="text-link repo" href="https://github.com/Sublica/Adapters-for-Messenger-Channels" target="_blank" rel="noopener noreferrer" aria-label="Open Adapters for Messenger Channels on GitHub">GitHub<svg class="icon" aria-hidden="true"><use href="#icon-diagonal"/></svg></a>
+              <a class="text-link" href="docs/infrastructure-matrix.html#5-adapters-for-messenger-channels-a4mc" aria-label="Open Adapters for Messenger Channels documentation">Documentation<svg class="icon" aria-hidden="true"><use href="#icon-diagonal"/></svg></a>
               <a class="text-link" href="#architecture" data-layer-link="a4mc" data-enhanced-only hidden>On map<svg class="icon" aria-hidden="true"><use href="#icon-up"/></svg></a>
             </div>
           </div>
@@ -859,21 +859,21 @@
 <script type="application/json" id="project-data">
 [
   {"id":"orditela","label":"Sublica · Agent OS kernel","scope":["fl","aor","mt"]},
-  {"id":"fl","label":"Fairliny"},
-  {"id":"aor","label":"AgentOps","direct":{"orditela":"Orditela’s SDK integrates AgentOps Runtime gates, defense and store crates under its agentops feature."}},
-  {"id":"mt","label":"Metera","direct":{"fl":"Fairliny uses Metera to measure provider responses.","a4aa":"A4AA reads agent token counts with Metera’s detector."},"observer":true},
-  {"id":"nomosica","label":"Rules","direct":{"orditela":"Orditela’s SDK integrates Nomosica under its agentops feature."},"host":{"aor":"Rules and probe results inform gate decisions."},"program":{"ahe":"Nomosica compiles active rules into AHE hook programs."}},
+  {"id":"fl","label":"Fairliny Gateway"},
+  {"id":"aor","label":"Agent Operations Runtime","direct":{"orditela":"Orditela’s SDK integrates Agent Operations Runtime gates, defense and store crates under its agentops feature."}},
+  {"id":"mt","label":"Metera","direct":{"fl":"Fairliny Gateway uses Metera to measure provider responses.","a4aa":"Adapters for All Agents reads agent token counts with Metera’s detector."},"observer":true},
+  {"id":"nomosica","label":"Rules","direct":{"orditela":"Orditela’s SDK integrates Nomosica under its agentops feature."},"host":{"aor":"Rules and probe results inform gate decisions."},"program":{"ahe":"Nomosica compiles active rules into Agent Hook Engine programs."}},
   {"id":"aca","label":"Workflows","direct":{"mt":"Metera uses Acativa’s ledger for workflow usage reports.","orditela":"Orditela’s SDK integrates Acativa under its agentops feature."},"host":{"aor":"The host sends Acativa workflow steps for review."}},
   {"id":"telostate","label":"Goals","direct":{"orditela":"Orditela’s SDK integrates Telostate under its agentops feature."},"host":{"aor":"Goals and evidence inform closure checks.","nomosica":"A host can give Nomosica a read-only baseline and goal from Telostate."}},
-  {"id":"flr","label":"MCP tools","host":{"va":"A virtual agent calls registered MCP tools through the host’s FLR connector."}},
+  {"id":"flr","label":"MCP tools","host":{"va":"A virtual agent calls registered MCP tools through the host’s Fairliny Registrar connector."}},
   {"id":"va","label":"Virtual Agent","direct":{"orditela":"Orditela’s SDK schedules Virtual Agent sessions under its core-runner feature."},"host":{"aca":"The host runs Acativa workflow steps with fully configured virtual agents."}},
-  {"id":"ahe","label":"Hooks","direct":{"orditela":"Orditela’s SDK binds Agent Hook Engine under its core-runner feature."},"host":{"aor":"Lifecycle hooks report events to AOR."}},
-  {"id":"awp","label":"Profiles","direct":{"va":"VA stores and restores AwP profiles.","orditela":"Orditela’s SDK resolves Agents With Profiles definitions under its core-runner feature."}},
-  {"id":"acop","label":"Transcripts","direct":{"mt":"Metera reads token usage from ACOP transcripts."},"host":{"aor":"Saved transcripts can supply handoff evidence."}},
-  {"id":"cl","label":"Leases","direct":{"fl":"Fairliny receives scoped credentials through CL."}},
-  {"id":"a4mp","label":"Models","direct":{"fl":"Fairliny uses A4MP to call model providers."}},
-  {"id":"a4aa","label":"Agents","direct":{"va":"VA resolves agent capabilities through A4AA.","awp":"AwP applies profiles using A4AA’s agent adapters.","ahe":"AHE reads native hook support from A4AA.","acop":"ACOP uses A4AA’s store definitions to locate saved conversations.","orditela":"Orditela’s SDK uses A4AA for agent sessions, including Codex and Claude on macOS and Linux."}},
-  {"id":"a4mc","label":"Messages","host":{"a4aa":"The host sends channel messages to an A4AA session."}}
+  {"id":"ahe","label":"Hooks","direct":{"orditela":"Orditela’s SDK binds Agent Hook Engine under its core-runner feature."},"host":{"aor":"Lifecycle hooks report events to Agent Operations Runtime."}},
+  {"id":"awp","label":"Profiles","direct":{"va":"Virtual Agent stores and restores Agents with Profiles definitions.","orditela":"Orditela’s SDK resolves Agents with Profiles definitions under its core-runner feature."}},
+  {"id":"acop","label":"Transcripts","direct":{"mt":"Metera reads token usage from Agent Context Operators transcripts."},"host":{"aor":"Saved transcripts can supply handoff evidence."}},
+  {"id":"cl","label":"Leases","direct":{"fl":"Fairliny Gateway receives scoped credentials through Credential Lease."}},
+  {"id":"a4mp","label":"Models","direct":{"fl":"Fairliny Gateway uses Adapters for Model Providers to call model providers."}},
+  {"id":"a4aa","label":"Agents","direct":{"va":"Virtual Agent resolves agent capabilities through Adapters for All Agents.","awp":"Agents with Profiles applies profiles using Adapters for All Agents adapters.","ahe":"Agent Hook Engine reads native hook support from Adapters for All Agents.","acop":"Agent Context Operators uses Adapters for All Agents store definitions to locate saved conversations.","orditela":"Orditela’s SDK uses Adapters for All Agents for agent sessions, including Codex and Claude on macOS and Linux."}},
+  {"id":"a4mc","label":"Messages","host":{"a4aa":"The host sends channel messages to an Adapters for All Agents session."}}
 ]
 </script>
 </body>

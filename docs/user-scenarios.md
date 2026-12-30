@@ -29,7 +29,7 @@ When attempting to supervise these agents or integrate them into a central devel
 - Environment variables containing host developer secrets are blindly inherited by unvetted agent subprocesses.
 
 ### Architecture & Component Role
-- **Adapters For All Agents (`a4aa`)**: Acts as a process supervisor and universal adapter. It implements 17 agent-specific dialects under `crates/`, normalizing their execution into the standardized `a4aa.v1` JSON-RPC 2.0 protocol over stdio.
+- **Adapters for All Agents (`a4aa`)**: Acts as a process supervisor and universal adapter. It implements 17 agent-specific dialects under `crates/`, normalizing their execution into the standardized `a4aa.v1` JSON-RPC 2.0 protocol over stdio.
 - **Virtual Agent (`va`)**: Acts as the user-facing registry and session facade, ensuring that the executed agent conforms to a validated, sealed profile.
 
 ```
@@ -490,7 +490,7 @@ When orchestrating multi-agent collaboration (e.g. Architect $\rightarrow$ Imple
 
 ### Architecture & Component Role
 - **`Acativa` (`aca`)**: Compiles collaboration strategies into immutable plans and executes them as deterministic state machines backed by SQLite with Write-Ahead Logging (WAL).
-- **AgentOps Runtime (`aor`)**: Enforces registered process gates (e.g. `verify`, `handoff`). The `handoff` gate requires a durable `HandoffIndex` — `conclusions` the agent stands behind, claims `verified` by an executed command, `files` touched with their state, `decisions` taken, and `risks` the recipient must inherit — with references replacing paraphrased summaries at compaction and dispatch.
+- **Agent Operations Runtime (`aor`)**: Enforces registered process gates (e.g. `verify`, `handoff`). The `handoff` gate requires a durable `HandoffIndex` — `conclusions` the agent stands behind, claims `verified` by an executed command, `files` touched with their state, `decisions` taken, and `risks` the recipient must inherit — with references replacing paraphrased summaries at compaction and dispatch.
 
 ```
 ┌────────────────────────────────────────────────────────┐
@@ -508,7 +508,7 @@ When orchestrating multi-agent collaboration (e.g. Architect $\rightarrow$ Imple
        Evaluate │                        │ Verdict: Allow (0)
          Event  ▼                        │          Warn (10)
 ┌────────────────────────────────────────┴───────────────┐
-│                   AgentOps Runtime (AOR)               │
+│                   Agent Operations Runtime (AOR)               │
 │  - Handoff Gate: Mandates durable HandoffIndex         │
 │  - Verify Gate: Mandates test suite exit code 0        │
 │  - Tamper Chain: Cryptographic hash on observation DB  │
@@ -868,7 +868,7 @@ Autonomous agents running lengthy test suites or overnight refactorings need hum
 - Unbounded chat loops can bombard a mobile chat channel with hundreds of raw streaming tokens per second, hitting platform rate limits.
 
 ### Architecture & Component Role
-- **Adapters For Messenger Channels (`a4mc`)**: The normalized channel contract (`a4mc`) plus one platform dialect crate per channel — `a4mc-telegram`, `a4mc-discord`, `a4mc-slack`, `a4mc-webhook`.
+- **Adapters for Messenger Channels (`a4mc`)**: The normalized channel contract (`a4mc`) plus one platform dialect crate per channel — `a4mc-telegram`, `a4mc-discord`, `a4mc-slack`, `a4mc-webhook`.
 - The `a4mc-telegram` dialect uses **Long Polling** with the Telegram Bot API:
   - Requires **zero open inbound ports** or public IP addresses (firewall-friendly).
   - Implements bounded fair polling, update-id deduplication, and turn admission control.

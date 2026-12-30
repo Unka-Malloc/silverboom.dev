@@ -47,7 +47,7 @@ Technical reference for the command-line interfaces, wire/sidecar protocols, Rus
 
 ---
 
-### 3. `a4aa` — Adapters For All Agents Supervisor
+### 3. `a4aa` — Adapters for All Agents Supervisor
 - **Binary Location**: `Adapter-For-All-Agents/src/bin/a4aa.rs`
 - **Purpose**: Supervise agent processes over ACP, RPC, CLI and serve lanes.
 - **Commands**:
@@ -69,7 +69,7 @@ Technical reference for the command-line interfaces, wire/sidecar protocols, Rus
 
 ---
 
-### 5. `aor` — AgentOps Runtime Process Gate Evaluator
+### 5. `aor` — Agent Operations Runtime Process Gate Evaluator
 - **Binary Location**: `AgentOps-Runtime/crates/aor-runtime/src/bin/aor.rs`
 - **Purpose**: Development process gate enforcement, observations, and audit chains. Put launch options before the command: `aor --data-dir <absolute-dir> --config <file> serve`. The data directory defaults to `~/.agentops`. Its `config.json` is optional, but a file explicitly selected with `--config` must exist. `storage.database` defaults to `agentops.db` and resolves relative to the data directory unless absolute.
 - **Commands**:
@@ -94,7 +94,7 @@ Technical reference for the command-line interfaces, wire/sidecar protocols, Rus
 
 ---
 
-### 6. `awp` — Agents With Profiles CLI
+### 6. `awp` — Agents with Profiles CLI
 - **Binary Location**: `Agents-With-Profiles/src/bin/awp.rs`
 - **Purpose**: Registry document tooling and profiled agent runner.
 - **Commands**:

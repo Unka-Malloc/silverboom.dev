@@ -14,7 +14,7 @@ The directory covers one external host kernel and 15 Silverboom projects. Operat
 |---|---|---|---|---|---|
 | [Orditela](#orditela) | `orditela` | Host kernel | `orditela-core`, `orditela-sdk`, `orditela-local` | Embeddable Agent OS kernel from Sublica | Apache-2.0 |
 | [Fairliny Gateway](#8-fairliny-gateway-fl) | `FL` | Operations | `fairliny-gateway` | `fairliny` CLI / Unified model gateway with live metering | Apache-2.0 |
-| [AgentOps Runtime](#7-agentops-runtime-aor) | `AOR` | Operations | `aor`, `aor-runtime`, `aor-store`, `aor-migrate`, 8 gate crates | `aor` CLI / Registered development workflow process gates | Apache-2.0 |
+| [Agent Operations Runtime](#7-agentops-runtime-aor) | `AOR` | Operations | `aor`, `aor-runtime`, `aor-store`, `aor-migrate`, 8 gate crates | `aor` CLI / Registered development workflow process gates | Apache-2.0 |
 | [Metera](#12-metera-mt) | `MT` | Operations | 7 crates (token/balance detectors, `agent-statistics`, `collection-store`, `acop-usage-source`, `metera-sdk`, `metera-wasm`) | Usage metering, token parsing, and journal accounting | Apache-2.0 |
 | [Nomosica](#nomosica) | `nomosica` | Engines | `nomosica`, Go SDK | Rules, probes and hook programs | Apache-2.0 |
 | [Acativa](#6-acativa-aca) | `ACA` | Engines | `acativa`, `acativa-sdk`, `acativa-wasm` | `acativa` CLI / Strategy compiler & SQLite state engine | Apache-2.0 |
@@ -22,12 +22,12 @@ The directory covers one external host kernel and 15 Silverboom projects. Operat
 | [Virtual Agent](#1-virtual-agent-va) | `VA` | Access | `virtual-agent` | `va` CLI / Profile custody & failover session facade | Apache-2.0 |
 | [Fairliny Registrar](#9-fairliny-registrar-flr) | `FLR` | Agent services | `fairliny-registrar` | `flr` CLI / MCP union catalog dispatcher & daemon | Apache-2.0 |
 | [Agent Hook Engine](#4-hook-engine-ahe) | `AHE` | Agent services | `ahe` | `ahe` CLI / Lifecycle hook DSL & harness planner | Apache-2.0 |
-| [Agents With Profiles](#2-agents-with-profiles-awp) | `AwP` | Agent services | `agents-with-profiles` | `awp` CLI & lib / Declarative virtual agent definitions | Apache-2.0 |
+| [Agents with Profiles](#2-agents-with-profiles-awp) | `AwP` | Agent services | `agents-with-profiles` | `awp` CLI & lib / Declarative virtual agent definitions | Apache-2.0 |
 | [Agent Context Operators](#13-agent-context-operators-acop) | `ACOP` | Agent services | `acop`, `acop-cli`, `acop-usage-core`, 13 codec crates | `acop` CLI / Offline conversation forensics, transforms & redaction | Apache-2.0 |
 | [Credential Lease](#11-credential-lease-cl) | `CL` | System layer | `credential-lease`, `credential-lease-keychain` | Ephemeral, revocable, process-bound credential leases | Apache-2.0 |
-| [Adapters For Model Providers](#10-adapters-for-model-providers-a4mp) | `A4MP` | System layer | `a4mp` | Common model provider access layer (~240 catalog profiles) | Apache-2.0 |
-| [Adapters For All Agents](#3-adapter-for-all-agents-a4aa) | `A4AA` | System layer | `a4aa`, `a4aa-dialects`, `a4aa-dsh`, 17 dialect crates | `a4aa` CLI / Process supervision sidecar across ACP/RPC/CLI/serve | Apache-2.0 |
-| [Adapters For Messenger Channels](#5-adapters-for-messenger-channels-a4mc) | `A4MC` | System layer | `a4mc`, `a4mc-telegram`, `a4mc-discord`, `a4mc-slack`, `a4mc-webhook` | Messenger channel contract & per-platform dialect crates | Apache-2.0 |
+| [Adapters for Model Providers](#10-adapters-for-model-providers-a4mp) | `A4MP` | System layer | `a4mp` | Common model provider access layer (~240 catalog profiles) | Apache-2.0 |
+| [Adapters for All Agents](#3-adapter-for-all-agents-a4aa) | `A4AA` | System layer | `a4aa`, `a4aa-dialects`, `a4aa-dsh`, 17 dialect crates | `a4aa` CLI / Process supervision sidecar across ACP/RPC/CLI/serve | Apache-2.0 |
+| [Adapters for Messenger Channels](#5-adapters-for-messenger-channels-a4mc) | `A4MC` | System layer | `a4mc`, `a4mc-telegram`, `a4mc-discord`, `a4mc-slack`, `a4mc-webhook` | Messenger channel contract & per-platform dialect crates | Apache-2.0 |
 
 ## How to read the connections
 {: id="connections"}
@@ -52,7 +52,7 @@ The left column groups model routing, tool registration and credential access. M
 
 **Fairliny Registrar → Virtual Agent** describes MCP tool use. AwP prepares the profile’s MCP configuration. [VA checks the session configuration](https://github.com/Sublica/Virtual-Agent/blob/main/src/verify.rs) and starts the selected agent. The agent issues the tool call through the [FLR connector](https://github.com/Sublica/Fairliny-Registrar/blob/main/docs/integration-modes.md), and the Registrar dispatches it to the appropriate backend. The dashed arrow shows a host connection.
 
-### What reaches AgentOps Runtime
+### What reaches Agent Operations Runtime
 
 Acativa, Nomosica and Telostate provide workflow steps, rule outcomes and goal evidence respectively. Two other sources serve different purposes. AHE reports events during a session. ACOP reads conversation artifacts already saved by agents. The host selects the relevant records and passes them to the gates.
 
@@ -73,7 +73,7 @@ The [AOR runtime manifest](https://github.com/Sublica/AgentOps-Runtime/blob/main
 
 A4AA, ACOP and Metera share the [`acop-usage-core` crate](https://github.com/Sublica/Agent-Context-Operators/blob/main/crates/acop-usage-core/Cargo.toml) for usage records. It lives in the ACOP repository and works independently of the `acop` library. [A4AA](https://github.com/Sublica/Adapters-for-All-Agents/blob/main/Cargo.toml) imports neither `acop` nor `ahe`.
 
-AHE, AOR and Orditela share the [`aor-defense-core` crate](https://github.com/Sublica/AgentOps-Runtime/blob/main/crates/aor-defense-core/Cargo.toml) for pure shell, self-tamper and hook-outcome defense primitives. It lives in the AgentOps Runtime repository with zero internal workspace dependencies.
+AHE, AOR and Orditela share the [`aor-defense-core` crate](https://github.com/Sublica/AgentOps-Runtime/blob/main/crates/aor-defense-core/Cargo.toml) for pure shell, self-tamper and hook-outcome defense primitives. It lives in the Agent Operations Runtime repository with zero internal workspace dependencies.
 
 ---
 
@@ -82,9 +82,9 @@ AHE, AOR and Orditela share the [`aor-defense-core` crate](https://github.com/Su
 
 [Orditela](https://github.com/Sublica/Orditela) is an embeddable Agent OS kernel prototype maintained by Sublica. A host uses it to assign work, check access and record outcomes.
 
-The map’s bracket spans model access (Fairliny Gateway), workflow checks (AgentOps Runtime) and observation (Metera). It describes the scope of the architecture. Deployments choose their own service connections.
+The map’s bracket spans model access (Fairliny Gateway), workflow checks (Agent Operations Runtime) and observation (Metera). It describes the scope of the architecture. Deployments choose their own service connections.
 
-The [SDK manifest](https://github.com/Sublica/Orditela/blob/main/crates/orditela-sdk/Cargo.toml) declares optional crate dependencies for `core-runner` (Adapters For All Agents, Agents With Profiles, Virtual Agent and Agent Hook Engine, plus Codex and Claude adapters on macOS and Linux) and `agentops` (AgentOps Runtime, Acativa, Telostate and Nomosica). The [framework guide](https://github.com/Sublica/Orditela/blob/main/docs/framework.md) documents embedded coordination. The [capability index](https://github.com/Sublica/Orditela/blob/main/docs/capabilities.md) lists token detection through A4AA as an indirect capability. Running Orditela alone does not start the Fairliny Gateway, AOR or a full Metera accounting service.
+The [SDK manifest](https://github.com/Sublica/Orditela/blob/main/crates/orditela-sdk/Cargo.toml) declares optional crate dependencies for `core-runner` (Adapters for All Agents, Agents with Profiles, Virtual Agent and Agent Hook Engine, plus Codex and Claude adapters on macOS and Linux) and `agentops` (Agent Operations Runtime, Acativa, Telostate and Nomosica). The [framework guide](https://github.com/Sublica/Orditela/blob/main/docs/framework.md) documents embedded coordination. The [capability index](https://github.com/Sublica/Orditela/blob/main/docs/capabilities.md) lists token detection through A4AA as an indirect capability. Running Orditela alone does not start the Fairliny Gateway, AOR or a full Metera accounting service.
 
 ---
 
@@ -111,7 +111,7 @@ The [SDK manifest](https://github.com/Sublica/Orditela/blob/main/crates/orditela
 
 ---
 
-### AgentOps Runtime (`aor`)
+### Agent Operations Runtime (`aor`)
 {: id="7-agentops-runtime-aor"}
 - **Code**: `AOR`
 - **License**: Apache-2.0
@@ -273,7 +273,7 @@ Run `telostate serve --root <directory>` for a dialogue store, or select one dat
 
 ---
 
-### Agents With Profiles (`awp`)
+### Agents with Profiles (`awp`)
 {: id="2-agents-with-profiles-awp"}
 - **Code**: `AwP`
 - **License**: Apache-2.0
@@ -331,7 +331,7 @@ Run `telostate serve --root <directory>` for a dialogue store, or select one dat
 
 ---
 
-### Adapters For Model Providers (`a4mp`)
+### Adapters for Model Providers (`a4mp`)
 {: id="10-adapters-for-model-providers-a4mp"}
 - **Code**: `A4MP`
 - **License**: Apache-2.0
@@ -347,7 +347,7 @@ Run `telostate serve --root <directory>` for a dialogue store, or select one dat
 
 ---
 
-### Adapters For All Agents (`a4aa`)
+### Adapters for All Agents (`a4aa`)
 {: id="3-adapter-for-all-agents-a4aa"}
 - **Code**: `A4AA`
 - **License**: Apache-2.0
@@ -366,7 +366,7 @@ Run `telostate serve --root <directory>` for a dialogue store, or select one dat
 
 ---
 
-### Adapters For Messenger Channels (`a4mc`)
+### Adapters for Messenger Channels (`a4mc`)
 {: id="5-adapters-for-messenger-channels-a4mc"}
 - **Code**: `A4MC`
 - **License**: Apache-2.0

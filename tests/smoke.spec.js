@@ -101,7 +101,7 @@ test("all sixteen projects publish unified full titles and Sublica GitHub links"
   const expected = {
     orditela: ["Orditela", "https://github.com/Sublica/Orditela"],
     fl: ["Fairliny Gateway", "https://github.com/Sublica/Fairliny"],
-    aor: ["AgentOps Runtime", "https://github.com/Sublica/AgentOps-Runtime"],
+    aor: ["Agent Operations Runtime", "https://github.com/Sublica/AgentOps-Runtime"],
     mt: ["Metera", "https://github.com/Sublica/Metera"],
     nomosica: ["Nomosica", "https://github.com/Sublica/Nomosica"],
     aca: ["Acativa", "https://github.com/Sublica/Acativa"],
@@ -109,23 +109,26 @@ test("all sixteen projects publish unified full titles and Sublica GitHub links"
     va: ["Virtual Agent", "https://github.com/Sublica/Virtual-Agent"],
     flr: ["Fairliny Registrar", "https://github.com/Sublica/Fairliny-Registrar"],
     ahe: ["Agent Hook Engine", "https://github.com/Sublica/Agent-Hook-Engine"],
-    awp: ["Agents With Profiles", "https://github.com/Sublica/Agents-with-Profiles"],
+    awp: ["Agents with Profiles", "https://github.com/Sublica/Agents-with-Profiles"],
     acop: ["Agent Context Operators", "https://github.com/Sublica/Agent-Context-Operators"],
     cl: ["Credential Lease", "https://github.com/Sublica/Credential-Lease"],
-    a4mp: ["Adapters For Model Providers", "https://github.com/Sublica/Adapters-for-Model-Providers"],
-    a4aa: ["Adapters For All Agents", "https://github.com/Sublica/Adapters-for-All-Agents"],
-    a4mc: ["Adapters For Messenger Channels", "https://github.com/Sublica/Adapters-for-Messenger-Channels"],
+    a4mp: ["Adapters for Model Providers", "https://github.com/Sublica/Adapters-for-Model-Providers"],
+    a4aa: ["Adapters for All Agents", "https://github.com/Sublica/Adapters-for-All-Agents"],
+    a4mc: ["Adapters for Messenger Channels", "https://github.com/Sublica/Adapters-for-Messenger-Channels"],
   };
   for (const [id, [title, repo]] of Object.entries(expected)) {
     const titleEl = page.locator(`#project-${id} summary strong`);
     await expect(titleEl).toHaveText(title);
     expect(title).not.toContain("-");
     await expect(page.locator(`#project-${id} a.repo`)).toHaveAttribute("href", repo);
+    await expect(page.locator(`${selectButton(id)} strong`)).toHaveText(title);
   }
+  await expect(page.locator(".part-link.fl span")).toHaveText("Fairliny Gateway");
+  await expect(page.locator(".part-link.a4mp span")).toHaveText("Adapters for Model Providers");
 });
 
 test("AOR aggregates three peer engines plus transcript and hook inputs", async ({page}) => {
-  await expect(page.locator("#architecture-name")).toHaveText("AgentOps Runtime");
+  await expect(page.locator("#architecture-name")).toHaveText("Agent Operations Runtime");
   await expect(page.locator("#architecture-layer")).toHaveText("Operations");
   await expect(page.locator(selectButton("aor"))).toHaveClass(/is-selected/);
   await expect(page.locator("#architecture-repo")).toHaveAttribute("href", "https://github.com/Sublica/AgentOps-Runtime");
@@ -160,7 +163,7 @@ test("VA and AwP share a vertical axis and a straight direct connection", async 
 
 test("A4AA is still selectable in the system layer", async ({page}) => {
   await page.locator(selectButton("a4aa")).click();
-  await expect(page.locator("#architecture-name")).toHaveText("Adapters For All Agents");
+  await expect(page.locator("#architecture-name")).toHaveText("Adapters for All Agents");
   await expect(page.locator("#architecture-layer")).toHaveText("System layer");
   await expect(page.locator("#architecture-repo")).toHaveAttribute(
     "href", "https://github.com/Sublica/Adapters-for-All-Agents");
@@ -309,7 +312,7 @@ test("Fairliny Gateway is selectable and searchable under operations", async ({ 
 test("A4MC and Credential Lease share the system layer", async ({ page }) => {
   await page.locator(selectButton("a4mc")).click();
   await expect(page.locator("#architecture-name")).toHaveText(
-    "Adapters For Messenger Channels",
+    "Adapters for Messenger Channels",
   );
   await expect(page.locator("#architecture-layer")).toHaveText("System layer");
   await expect(page.locator("#architecture-repo")).toHaveAttribute(
@@ -505,7 +508,10 @@ test("the cover puts the gateway and metering above the client, with leases and 
 
 test("hooks and transcripts stay together one level above A4AA", async ({ page }) => {
   await page.locator('[data-filter="services"]').click();
-  for (const id of ["acop", "ahe"]) {
+  for (const [id, fullName] of [
+    ["acop", "Agent Context Operators"],
+    ["ahe", "Agent Hook Engine"],
+  ]) {
     await expect(page.locator("#project-" + id)).toBeVisible();
     await page.locator(selectButton(id)).click();
     await expect(page.locator("#architecture-layer")).toHaveText("Agent services");
@@ -514,7 +520,9 @@ test("hooks and transcripts stay together one level above A4AA", async ({ page }
     await expect(link).toHaveCSS("marker-start", "none");
     await expect(link).toHaveCSS("marker-end", /tip-active/);
     await expect(page.locator(`.map-connections[data-from="${id}"][data-to="a4aa"]`)).toHaveCount(0);
-    await expect(page.locator('#relations [data-select-project="a4aa"] strong')).toHaveText("A4AA → " + id.toUpperCase());
+    await expect(page.locator('#relations [data-select-project="a4aa"] strong')).toHaveText(
+      "Adapters for All Agents → " + fullName,
+    );
   }
   await expect(page.locator("#project-a4aa")).toBeHidden();
 });
